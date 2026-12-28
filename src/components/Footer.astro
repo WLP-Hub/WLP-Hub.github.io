@@ -7,31 +7,61 @@ const yearRange = year > start ? `${start} - ${year}` : `${start}`;
 
 <footer class="footer-wrap">
   <div class="container footer-inner">
-    <p class="note">{SITE.title} · {yearRange}</p>
-    <nav aria-label="社交链接">
-      <ul>
-        {SITE.socials.map((s) => (
-          <li><a href={s.url}>{s.label}</a></li>
-        ))}
-      </ul>
-    </nav>
+    <div class="row">
+      <p class="note">
+        <a href="/" class="brand-mini">AURA <span class="grad-text">NODE</span></a>
+        · {SITE.titleZh} · {yearRange}
+      </p>
+      <nav aria-label="社交链接">
+        <ul>
+          {SITE.socials.map((s) => (
+            <li><a href={s.url}>{s.label}</a></li>
+          ))}
+        </ul>
+      </nav>
+    </div>
+    <div class="row stats-row">
+      <slot name="stats" />
+    </div>
     <p class="note muted-line">{SITE.footer.note}</p>
   </div>
 </footer>
 
 <style>
   .footer-wrap {
-    margin-top: 64px;
+    margin-top: 80px;
     border-top: 1px solid var(--border);
-    padding: 28px 0 40px;
+    padding: 30px 0 44px;
+    background: color-mix(in srgb, var(--card) 40%, transparent);
   }
   .footer-inner {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 20px;
+    flex-direction: column;
+    gap: 14px;
     font-size: 13.5px;
     color: var(--muted);
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 20px;
+  }
+  .brand-mini {
+    color: var(--fg);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+  .brand-mini:hover {
+    text-decoration: none;
+  }
+  .brand-mini :global(.grad-text) {
+    background: var(--grad-brand);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
   }
   .note {
     margin: 0;
@@ -50,8 +80,13 @@ const yearRange = year > start ? `${start} - ${year}` : `${start}`;
   nav a:hover {
     color: var(--accent);
   }
+  .stats-row {
+    justify-content: center;
+  }
   .muted-line {
     color: var(--muted);
     opacity: 0.75;
+    text-align: center;
+    margin: 0;
   }
 </style>

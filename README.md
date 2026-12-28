@@ -1,37 +1,33 @@
-# wlp-hub · 个人门户站
+# AURA NODE · 光环节点
 
-wlp sre 的个人门户：博客、项目与近况。从零构建，托管于 GitHub Pages。
+> wlp sre 的个人门户：博客、项目与近况。从零构建，托管于 GitHub Pages。
 
 ## 技术栈
 
-- [Astro 7](https://astro.build) · 原生组件化 · 默认零 JS 静态输出
-- 内容管理：Content Collections + Zod（构建期校验，脏数据无法上线）
-- 部署：GitHub Actions（`withastro/action@v6`）→ GitHub Pages
+- [Astro 7](https://astro.build) · 原生组件化 · 公共页面零 JS 静态交付
+- Content Collections + Zod：构建期数据校验，脏数据无法上线
+- 三段式流水线：检查（check）→ 构建（build）→ 发布（deploy-pages）
+- 管理后台 `/admin`：PAT 鉴权 + GitHub Contents API + AI 运维助手（OpenAI 兼容）
+- 访客统计：当地时间 / 不蒜子 PV·UV / 访客 IP（页脚）
 
 ## 快速开始
 
 ```bash
 npm install
-npm run dev      # 本地开发 http://localhost:4321
-npm run build    # 构建到 dist/
-npm run preview  # 本地预览构建产物
+npm run dev      # http://localhost:4321
+npm run build    # dist/
+npm run preview  # 预览构建产物
 ```
 
-## 内容更新
+## 内容更新（两种路径）
 
-全部数据在 `src/content/`，改文件 → `git push` 即自动发布：
-
-| 内容 | 位置 | 说明 |
-|---|---|---|
-| 文章 | `src/content/blog/*.md` | frontmatter 字段见 `src/content.config.ts` |
-| 项目 | `src/content/projects/*.md` | `featured: true` 进首页精选 |
-| 友链 | `src/content/links.json` | JSON 数组 |
-| 近况 | `src/content/now.md` | 改正文 + `updated` 日期 |
+| 路径 | 适用 |
+|---|---|
+| 网页后台 `/admin`（推荐） | 登录 PAT 后在线写文章、编辑友链/近况、AI 运维问答 |
+| 文件直改 | 改 `src/content/` 下文件 → `git push`，推送即发布 |
 
 ## 部署
 
-1. 仓库命名为 `wlp-hub.github.io`，推送到 `main`
-2. Settings → Pages → Source 选择 **GitHub Actions**
-3. push 即部署，约 2 分钟构建 + 10 分钟 CDN 生效
+仓库 `WLP-Hub/WLP-Hub.github.io`，push `main` 触发 Actions：concurrency 取消过期构建，check 通过才进入 build，最终原子发布。
 
-详细操作见 `docs/运维手册.md`，技术细节见 `docs/技术手册.md`。
+详细见 `docs/运维手册.md` 与 `docs/技术手册.md`。

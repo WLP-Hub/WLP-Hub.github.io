@@ -7,16 +7,24 @@ const isActive = (path: string) => pathname === path || pathname === path.replac
 
 <header class="nav-wrap">
   <div class="container nav-inner">
-    <a href="/" class="brand">
-      <svg width="22" height="22" viewBox="0 0 64 64" aria-hidden="true">
-        <rect width="64" height="64" rx="14" fill="var(--accent)"></rect>
-        <text x="32" y="38" font-size="28" font-weight="700" fill="var(--card)" text-anchor="middle" font-family="-apple-system, 'Segoe UI', sans-serif">W</text>
+    <a href="/" class="brand" aria-label={`${SITE.title} 首页`}>
+      <svg width="26" height="26" viewBox="0 0 64 64" aria-hidden="true">
+        <defs>
+          <linearGradient id="aura-nav" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#6366f1" />
+            <stop offset="0.5" stop-color="#8b5cf6" />
+            <stop offset="1" stop-color="#06b6d4" />
+          </linearGradient>
+        </defs>
+        <circle cx="32" cy="32" r="19" fill="none" stroke="url(#aura-nav)" stroke-width="5"
+          stroke-linecap="round" stroke-dasharray="88 32" transform="rotate(-55 32 32)" />
+        <circle cx="32" cy="32" r="6" fill="#06b6d4" />
       </svg>
-      <span>{SITE.title}</span>
+      <span class="brand-name">AURA <span class="grad-text">NODE</span></span>
     </a>
     <nav aria-label="主导航">
       <ul>
-        <li><a href="/" class:list={['/', ''] .includes(pathname) ? 'active' : ''}>首页</a></li>
+        <li><a href="/" class={pathname === '/' ? 'active' : ''}>首页</a></li>
         {SITE.nav.map((item) => (
           <li>
             <a href={item.path} class={isActive(item.path) ? 'active' : ''}>{item.label}</a>
@@ -32,27 +40,38 @@ const isActive = (path: string) => pathname === path || pathname === path.replac
     position: sticky;
     top: 0;
     z-index: 50;
-    background: color-mix(in srgb, var(--bg) 85%, transparent);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     border-bottom: 1px solid var(--border);
   }
   .nav-inner {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    height: 60px;
+    height: 64px;
+    max-width: var(--container);
+    margin: 0 auto;
+    padding: 0 24px;
   }
   .brand {
     display: flex;
     align-items: center;
-    gap: 9px;
-    font-weight: 650;
+    gap: 10px;
     color: var(--fg);
-    font-size: 15px;
+    font-weight: 700;
+    font-size: 16px;
+    letter-spacing: 0.04em;
   }
   .brand:hover {
     text-decoration: none;
+  }
+  .brand-name .grad-text {
+    background: var(--grad-brand);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
   }
   nav ul {
     display: flex;
@@ -63,7 +82,7 @@ const isActive = (path: string) => pathname === path || pathname === path.replac
   }
   nav a {
     display: inline-block;
-    padding: 6px 13px;
+    padding: 6px 14px;
     border-radius: 999px;
     font-size: 14px;
     color: var(--muted);
@@ -76,16 +95,16 @@ const isActive = (path: string) => pathname === path || pathname === path.replac
   }
   nav a.active {
     color: var(--fg);
-    background: var(--tag-bg);
-    font-weight: 550;
+    background: var(--accent-weak);
+    font-weight: 600;
   }
-  @media (max-width: 640px) {
+  @media (max-width: 768px) {
     .nav-inner {
-      height: auto;
       flex-direction: column;
-      gap: 6px;
-      padding-top: 10px;
-      padding-bottom: 10px;
+      gap: 8px;
+      height: auto;
+      padding-top: 12px;
+      padding-bottom: 12px;
     }
     nav ul {
       flex-wrap: wrap;

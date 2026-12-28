@@ -1,12 +1,13 @@
 export const SITE = {
-  title: 'wlp-hub',
-  tagline: '用代码构建优雅的产品，用文字记录思考的过程',
-  description: 'wlp sre 的个人门户：博客、项目与近况。用代码构建优雅的产品，用文字记录思考的过程。',
+  title: 'AURA NODE',
+  titleZh: '光环节点',
+  tagline: '在节点之间构建系统，在字里行间沉淀思考',
+  description: 'AURA NODE · 光环节点：wlp sre 的个人门户。在节点之间构建系统，在字里行间沉淀思考。博客、项目与近况，零 JavaScript 静态交付。',
   author: 'wlp sre',
   // 社交入口：显示名 + URL，顺序即展示顺序
   socials: [
     { label: 'GitHub', url: 'https://github.com/wlp-hub' },
-    { label: 'RSS', url: 'https://wlp-hub.github.io/rss.xml' },
+    { label: 'RSS', url: 'https://aura-node.github.io/rss.xml' },
     { label: 'Email', url: 'mailto:1468946837@qq.com' },
   ],
   // 顶部导航：文字 + 路径。首页固定包含，不必在此列出
@@ -18,7 +19,7 @@ export const SITE = {
     { label: '关于', path: '/about/' },
   ],
   footer: {
-    note: '托管于 GitHub Pages · 构建于 Astro · 零 JavaScript',
+    note: 'AURA NODE · 光环节点 · 托管于 GitHub Pages · 零 JavaScript 静态交付',
     startYear: 2026,
   },
 };
