@@ -1,5 +1,8 @@
 // AURA NODE 客户端 SQLite 层（sql.js + IndexedDB 持久化）
 // 表：users（管理员账号）、drafts（草稿）、logs（操作日志）、kv（配置键值对）
+// @ts-ignore - sql.js 无类型声明，Vite 打包其 CJS 入口
+import initSqlJs from 'sql.js';
+
 const DB_NAME = 'aura-node-db';
 const STORE = 'sqlite';
 let db = null;
@@ -7,10 +10,7 @@ let SQL = null;
 
 async function loadSQL() {
   if (SQL) return SQL;
-  // @ts-ignore - window.initSqlJs 由 public/sql-wasm/sql-wasm.js 提供
-  await import(/* @vite-ignore */ '/sql-wasm/sql-wasm.js');
-  // @ts-ignore
-  SQL = await window.initSqlJs({
+  SQL = await initSqlJs({
     locateFile: (file) => '/sql-wasm/' + file,
   });
   return SQL;
