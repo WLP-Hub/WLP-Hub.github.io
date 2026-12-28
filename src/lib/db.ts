@@ -10,8 +10,9 @@ let SQL = null;
 
 async function loadSQL() {
   if (SQL) return SQL;
+  // Vite 打包 sql.js 时可能请求 sql-wasm-browser.wasm；统一指向实际部署的 wasm 文件
   SQL = await initSqlJs({
-    locateFile: (file) => '/sql-wasm/' + file,
+    locateFile: () => '/sql-wasm/sql-wasm.wasm',
   });
   return SQL;
 }
