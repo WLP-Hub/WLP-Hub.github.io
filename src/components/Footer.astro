@@ -1,0 +1,57 @@
+---
+import { SITE } from '../config';
+const year = new Date().getFullYear();
+const start = SITE.footer.startYear;
+const yearRange = year > start ? `${start} - ${year}` : `${start}`;
+---
+
+<footer class="footer-wrap">
+  <div class="container footer-inner">
+    <p class="note">{SITE.title} · {yearRange}</p>
+    <nav aria-label="社交链接">
+      <ul>
+        {SITE.socials.map((s) => (
+          <li><a href={s.url}>{s.label}</a></li>
+        ))}
+      </ul>
+    </nav>
+    <p class="note muted-line">{SITE.footer.note}</p>
+  </div>
+</footer>
+
+<style>
+  .footer-wrap {
+    margin-top: 64px;
+    border-top: 1px solid var(--border);
+    padding: 28px 0 40px;
+  }
+  .footer-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 20px;
+    font-size: 13.5px;
+    color: var(--muted);
+  }
+  .note {
+    margin: 0;
+  }
+  nav ul {
+    display: flex;
+    gap: 16px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  nav a {
+    color: var(--muted);
+    font-size: 13.5px;
+  }
+  nav a:hover {
+    color: var(--accent);
+  }
+  .muted-line {
+    color: var(--muted);
+    opacity: 0.75;
+  }
+</style>

@@ -1,0 +1,33 @@
+---
+import { getCollection } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import ProjectCard from '../../components/ProjectCard.astro';
+
+const projects = (await getCollection('projects'))
+  .sort((a, b) => a.data.order - b.data.order);
+---
+
+<Base title="项目">
+  <header class="page-head">
+    <h1>项目</h1>
+    <p>最近在折腾的一些东西</p>
+  </header>
+  <div class="bento-grid" style="padding-bottom: 40px;">
+    {projects.map((p) => <ProjectCard {...p.data} />)}
+  </div>
+</Base>
+
+<style>
+  .page-head {
+    padding: 48px 0 24px;
+  }
+  h1 {
+    margin: 0 0 6px;
+    font-size: 30px;
+  }
+  p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 15px;
+  }
+</style>

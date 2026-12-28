@@ -1,0 +1,55 @@
+---
+import { getCollection } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import PostItem from '../../components/PostItem.astro';
+
+export async function getStaticPaths() {
+  const posts = (await getCollection('blog'))
+    .filter((post) => !post.data.draft);
+  const tags = [...new Set(posts.flatMap((p) => p.data.tags))];
+  return tags.map((tag) => ({
+    params: { tag },
+    props: {
+      tag,
+      posts: posts
+        .filter((p) => p.data.tags.includes(tag))
+        .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf()),
+    },
+  }));
+}
+
+const { tag, posts } = Astro.props;
+---
+
+<Base title={`标签：${tag}`}>
+  <header class="page-head">
+    <h1>#{tag}</h1>
+    <p>共 {posts.length} 篇 · <a href="/blog/">返回全部文章</a></p>
+  </header>
+  <div class="post-list">
+    {posts.map((post) => (
+      <PostItem
+        title={post.data.title}
+        description={post.data.description}
+        href={`/blog/${post.id}/`}
+        date={post.data.pubDate}
+        tags={post.data.tags}
+      />
+    ))}
+  </div>
+</Base>
+
+<style>
+  .page-head {
+    padding: 48px 0 16px;
+  }
+  h1 {
+    margin: 0 0 6px;
+    font-size: 28px;
+  }
+  p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 14.5px;
+  }
+</style>

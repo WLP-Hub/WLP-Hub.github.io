@@ -1,0 +1,20 @@
+[
+  {
+    "name": "阮一峰的网络日志",
+    "url": "https://www.ruanyifeng.com/blog/",
+    "desc": "每周技术爱好者周刊与深度文章",
+    "category": "博客"
+  },
+  {
+    "name": "Astro 官方文档",
+    "url": "https://docs.astro.build/zh-cn/",
+    "desc": "本站使用的静态站点框架",
+    "category": "工具"
+  },
+  {
+    "name": "GitHub Pages 文档",
+    "url": "https://docs.github.com/pages",
+    "desc": "站点托管平台官方文档",
+    "category": "工具"
+  }
+]

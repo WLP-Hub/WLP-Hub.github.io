@@ -1,0 +1,17 @@
+{
+  "name": "wlp-hub",
+  "type": "module",
+  "version": "1.0.0",
+  "private": true,
+  "description": "wlp sre 的个人门户站：博客、项目与近况，托管于 GitHub Pages",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check": "astro check"
+  },
+  "dependencies": {
+    "astro": "^7.5.3",
+    "@astrojs/rss": "^4.0.20"
+  }
+}

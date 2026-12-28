@@ -1,0 +1,34 @@
+---
+import { getCollection, render } from 'astro:content';
+import Base from '../layouts/Base.astro';
+
+const now = (await getCollection('now'))[0];
+const { Content } = await render(now);
+---
+
+<Base title="近况">
+  <header class="page-head">
+    <h1>近况</h1>
+    <p>更新于 <time class="mono" datetime={now.data.updated.toISOString()}>{now.data.updated.toISOString().slice(0, 10)}</time></p>
+  </header>
+  <div class="prose">
+    <Content />
+  </div>
+</Base>
+
+<style>
+  .page-head {
+    padding: 48px 0 8px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 12px;
+  }
+  h1 {
+    margin: 0 0 6px;
+    font-size: 30px;
+  }
+  p {
+    margin: 0 0 18px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+</style>

@@ -1,0 +1,66 @@
+---
+import { getCollection } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import PostItem from '../../components/PostItem.astro';
+
+const posts = (await getCollection('blog'))
+  .filter((post) => !post.data.draft && post.data.pubDate <= new Date())
+  .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
+
+const allTags = [...new Set(posts.flatMap((p) => p.data.tags))].sort();
+---
+
+<Base title="博客">
+  <header class="page-head">
+    <h1>博客</h1>
+    <p>共 {posts.length} 篇 · 关于工程、产品与折腾的记录</p>
+    <nav aria-label="标签" class="tags">
+      {allTags.map((t) => <a class="tag" href={`/tags/${t}/`}>#{t}</a>)}
+    </nav>
+  </header>
+  <div class="post-list">
+    {posts.map((post) => (
+      <PostItem
+        title={post.data.title}
+        description={post.data.description}
+        href={`/blog/${post.id}/`}
+        date={post.data.pubDate}
+        updatedDate={post.data.updatedDate}
+        tags={post.data.tags}
+      />
+    ))}
+  </div>
+</Base>
+
+<style>
+  .page-head {
+    padding: 48px 0 8px;
+  }
+  h1 {
+    margin: 0 0 6px;
+    font-size: 30px;
+  }
+  p {
+    margin: 0 0 14px;
+    color: var(--muted);
+    font-size: 15px;
+  }
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .tag {
+    font-size: 13px;
+    padding: 3px 12px;
+    border-radius: 999px;
+    background: var(--tag-bg);
+    color: var(--tag-fg);
+  }
+  .tag:hover {
+    background: var(--accent-weak);
+    color: var(--accent);
+    text-decoration: none;
+  }
+</style>

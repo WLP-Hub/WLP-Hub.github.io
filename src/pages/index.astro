@@ -1,0 +1,64 @@
+---
+import { getCollection } from 'astro:content';
+import Base from '../layouts/Base.astro';
+import Hero from '../components/Hero.astro';
+import Section from '../components/Section.astro';
+import ProjectCard from '../components/ProjectCard.astro';
+import PostItem from '../components/PostItem.astro';
+import { SITE } from '../config';
+
+const featuredProjects = (await getCollection('projects'))
+  .filter((p) => p.data.featured && p.data.status !== 'archived')
+  .sort((a, b) => a.data.order - b.data.order);
+
+const latestPosts = (await getCollection('blog'))
+  .filter((post) => !post.data.draft && post.data.pubDate <= new Date())
+  .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf())
+  .slice(0, 3);
+
+const now = (await getCollection('now'))[0];
+---
+
+<Base title={SITE.title}>
+  <Hero />
+
+  <Section title="精选项目" link="/projects/" linkLabel="全部项目">
+    <div class="bento-grid">
+      {featuredProjects.map((p) => <ProjectCard {...p.data} />)}
+    </div>
+  </Section>
+
+  <Section title="最新文章" link="/blog/" linkLabel="全部文章">
+    <div class="post-list">
+      {latestPosts.map((post) => (
+        <PostItem
+          title={post.data.title}
+          description={post.data.description}
+          href={`/blog/${post.id}/`}
+          date={post.data.pubDate}
+          updatedDate={post.data.updatedDate}
+          tags={post.data.tags}
+        />
+      ))}
+    </div>
+  </Section>
+
+  <Section title="近况" link="/now/" linkLabel="查看近况">
+    <p class="now-teaser">
+      更新于 {now.data.updated.toISOString().slice(0, 10)} ·
+      <a href="/now/">{now.body?.trim().split('\n')[0].replace(/\*\*/g, '')}</a>
+    </p>
+  </Section>
+</Base>
+
+<style>
+  .now-teaser {
+    margin: 0;
+    padding: 16px 20px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    color: var(--muted);
+    font-size: 14.5px;
+  }
+</style>

@@ -1,0 +1,206 @@
+/* ============ 设计令牌 ============ */
+:root {
+  --bg: #fafafa;
+  --fg: #18181b;
+  --card: #ffffff;
+  --border: #e4e4e7;
+  --muted: #52525b;
+  --muted-strong: #3f3f46;
+  --accent: #2563eb;
+  --accent-weak: #dbeafe;
+  --tag-bg: #f4f4f5;
+  --tag-fg: #3f3f46;
+  --shadow: 0 1px 3px rgb(0 0 0 / 0.04);
+  --radius-lg: 14px;
+  --radius-md: 10px;
+  --radius-sm: 6px;
+  --container: 1080px;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, 'JetBrains Mono', Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #101014;
+    --fg: #f4f4f5;
+    --card: #18181b;
+    --border: #2a2a30;
+    --muted: #a1a1aa;
+    --muted-strong: #d4d4d8;
+    --accent: #60a5fa;
+    --accent-weak: #1e3a5f;
+    --tag-bg: #22222a;
+    --tag-fg: #d4d4d8;
+    --shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+  }
+}
+
+/* ============ 基础重置与排版 ============ */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  color-scheme: light dark;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.75;
+  color: var(--fg);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+h1, h2, h3, h4 {
+  line-height: 1.3;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+::selection {
+  background: var(--accent-weak);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ============ 布局容器 ============ */
+.container {
+  max-width: var(--container);
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+/* ============ 通用工具类 ============ */
+.muted {
+  color: var(--muted);
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* ============ Markdown 正文排版 ============ */
+.prose {
+  font-size: 1rem;
+}
+
+.prose h2 {
+  margin: 2em 0 0.6em;
+  font-size: 1.35em;
+}
+
+.prose h3 {
+  margin: 1.8em 0 0.5em;
+  font-size: 1.12em;
+}
+
+.prose p {
+  margin: 0.9em 0;
+}
+
+.prose ul, .prose ol {
+  margin: 0.9em 0;
+  padding-left: 1.5em;
+}
+
+.prose li {
+  margin: 0.35em 0;
+}
+
+.prose blockquote {
+  margin: 1.2em 0;
+  padding: 0.4em 1.1em;
+  border-left: 3px solid var(--accent);
+  background: var(--card);
+  color: var(--muted);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.prose code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  background: var(--tag-bg);
+  color: var(--tag-fg);
+  padding: 0.15em 0.4em;
+  border-radius: var(--radius-sm);
+}
+
+.prose pre {
+  background: var(--card);
+  border: 1px solid var(--border);
+  padding: 1em 1.2em;
+  border-radius: var(--radius-md);
+  overflow-x: auto;
+  line-height: 1.6;
+}
+
+.prose pre code {
+  background: none;
+  padding: 0;
+  font-size: 0.875em;
+}
+
+.prose strong {
+  color: var(--fg);
+  font-weight: 650;
+}
+
+/* ============ 首页 Bento 网格 ============ */
+.bento-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+}
+
+/* ============ 响应式 ============ */
+@media (max-width: 640px) {
+  body {
+    font-size: 15px;
+  }
+  .container {
+    padding: 0 18px;
+  }
+  .bento-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ============ 动效偏好 ============ */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

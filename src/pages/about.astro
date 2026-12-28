@@ -1,0 +1,42 @@
+---
+import Base from '../layouts/Base.astro';
+import { SITE } from '../config';
+---
+
+<Base title="关于" description={`关于 ${SITE.author}：${SITE.tagline}`}>
+  <header class="page-head">
+    <h1>关于</h1>
+  </header>
+  <div class="prose">
+    <p>
+      你好，我是 <strong>{SITE.author}</strong>。
+      {SITE.tagline}。
+    </p>
+    <p>
+      这个站点是我的个人门户：写博客记录思考，摆项目展示折腾，留近况标记当下。
+      它从零构建——Astro 原生组件化、默认零 JavaScript 输出、Content Collections 做数据层、
+      GitHub Actions 一键部署。没有一行框架运行时，页面全是构建期生成的 HTML。
+    </p>
+    <h2>找到我</h2>
+    <ul>
+      {SITE.socials.map((s) => (
+        <li><a href={s.url}>{s.label}</a></li>
+      ))}
+    </ul>
+    <h2>关于这个站</h2>
+    <p>
+      源码在 <a href="https://github.com/wlp-hub/wlp-hub.github.io">GitHub</a>，
+      内容即文件——所有文章、项目、友链都在仓库里，改文件、推送，站点就会更新。
+    </p>
+  </div>
+</Base>
+
+<style>
+  .page-head {
+    padding: 48px 0 8px;
+  }
+  h1 {
+    margin: 0 0 12px;
+    font-size: 30px;
+  }
+</style>

@@ -1,0 +1,51 @@
+---
+interface Props {
+  title: string;
+  link?: string;
+  linkLabel?: string;
+}
+
+const { title, link, linkLabel = '更多' } = Astro.props;
+---
+
+<section class="section">
+  <div class="head">
+    <h2>{title}</h2>
+    {link && (
+      <a href={link} class="more">
+        {linkLabel} <span aria-hidden="true">→</span>
+      </a>
+    )}
+  </div>
+  <slot />
+</section>
+
+<style>
+  .section {
+    margin: 40px 0;
+  }
+  .head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 16px;
+  }
+  h2 {
+    margin: 0;
+    font-size: 20px;
+  }
+  .more {
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .more:hover {
+    color: var(--accent);
+  }
+  .more span {
+    display: inline-block;
+    transition: transform 0.15s;
+  }
+  .more:hover span {
+    transform: translateX(3px);
+  }
+</style>

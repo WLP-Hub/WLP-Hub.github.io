@@ -1,0 +1,32 @@
+---
+interface Props {
+  label: string;
+  href?: string;
+}
+
+const { label, href } = Astro.props;
+const inner = `#${label}`;
+---
+
+{href ? (
+  <a href={href} class="pill">{inner}</a>
+) : (
+  <span class="pill">{inner}</span>
+)}
+
+<style>
+  .pill {
+    display: inline-block;
+    font-size: 13px;
+    padding: 3px 12px;
+    border-radius: 999px;
+    background: var(--tag-bg);
+    color: var(--tag-fg);
+    transition: background 0.15s, color 0.15s;
+  }
+  a.pill:hover {
+    background: var(--accent-weak);
+    color: var(--accent);
+    text-decoration: none;
+  }
+</style>
