@@ -3,6 +3,8 @@ import { SITE } from '../config';
 import Nav from '../components/Nav.astro';
 import Footer from '../components/Footer.astro';
 import VisitorStats from '../components/VisitorStats.astro';
+import AnalogClock from '../components/AnalogClock.astro';
+import VisitTracker from '../components/VisitTracker.astro';
 import '../styles/global.css';
 
 interface Props {
@@ -36,6 +38,8 @@ const pageTitle = title === SITE.title ? title : `${title} · ${SITE.title}`;
     <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
+    <AnalogClock />
+    <VisitTracker />
     <Nav />
     <main class="container">
       <slot />

@@ -7,60 +7,178 @@ const posts = (await getCollection('blog'))
   .filter((post) => !post.data.draft && post.data.pubDate <= new Date())
   .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
 
-const allTags = [...new Set(posts.flatMap((p) => p.data.tags))].sort();
+const tagCounts = new Map<string, number>();
+posts.forEach((p) => p.data.tags.forEach((t) => tagCounts.set(t, (tagCounts.get(t) || 0) + 1)));
+const allTags = [...tagCounts.entries()].sort((a, b) => b[1] - a[1]);
+
+const years = [...new Set(posts.map((p) => p.data.pubDate.getFullYear()))].sort((a, b) => b - a);
 ---
 
 <Base title="博客">
   <header class="page-head">
     <h1>博客</h1>
     <p>共 {posts.length} 篇 · 关于工程、产品与折腾的记录</p>
-    <nav aria-label="标签" class="tags">
-      {allTags.map((t) => <a class="tag" href={`/tags/${t}/`}>#{t}</a>)}
-    </nav>
   </header>
-  <div class="post-list">
-    {posts.map((post) => (
-      <PostItem
-        title={post.data.title}
-        description={post.data.description}
-        href={`/blog/${post.id}/`}
-        date={post.data.pubDate}
-        updatedDate={post.data.updatedDate}
-        tags={post.data.tags}
-      />
+
+  <div class="blog-toolbar">
+    <input type="search" id="blog-search" placeholder="搜索标题、摘要、标签…" autocomplete="off" />
+    <div class="filter-row" role="group" aria-label="标签筛选">
+      <button class="filter-chip active" data-filter="*">全部</button>
+      {allTags.map(([tag, count]) => (
+        <button class="filter-chip" data-filter={tag}>#{tag} <span class="chip-count">{count}</span></button>
+      ))}
+    </div>
+  </div>
+
+  <div class="archive-line">
+    {years.map((y) => <a href={`#year-${y}`}>{y}</a>)}
+  </div>
+
+  <div id="blog-list" class="post-list" data-raw={JSON.stringify(posts.map((p) => ({
+    href: `/blog/${p.id}/`,
+    title: p.data.title,
+    description: p.data.description,
+    date: p.data.pubDate.toISOString().slice(0, 10),
+    tags: p.data.tags,
+  })))}>
+    {years.map((year) => (
+      <section class="year-group" id={`year-${year}`} data-year={year}>
+        <h2 class="year-label">{year}</h2>
+        {posts.filter((p) => p.data.pubDate.getFullYear() === year).map((post) => (
+          <PostItem
+            title={post.data.title}
+            description={post.data.description}
+            href={`/blog/${post.id}/`}
+            date={post.data.pubDate}
+            updatedDate={post.data.updatedDate}
+            tags={post.data.tags}
+          />
+        ))}
+      </section>
     ))}
+    <p id="blog-empty" class="blog-empty" hidden>没有匹配的文章，换个关键词试试。</p>
   </div>
 </Base>
 
 <style>
-  .page-head {
-    padding: 48px 0 8px;
+  .page-head { padding: 48px 0 12px; }
+  h1 { margin: 0 0 6px; font-size: 30px; }
+  .page-head p { margin: 0; color: var(--muted); font-size: 15px; }
+
+  .blog-toolbar {
+    margin: 12px 0 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
   }
-  h1 {
-    margin: 0 0 6px;
-    font-size: 30px;
+  #blog-search {
+    width: 100%;
+    max-width: 460px;
+    padding: 10px 16px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--fg);
+    font-size: 14px;
+    transition: border-color 0.2s, box-shadow 0.2s;
   }
-  p {
-    margin: 0 0 14px;
-    color: var(--muted);
-    font-size: 15px;
+  #blog-search:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-weak);
   }
-  .tags {
+  .filter-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 12px;
+    gap: 7px;
   }
-  .tag {
-    font-size: 13px;
-    padding: 3px 12px;
+  .filter-chip {
+    padding: 4px 13px;
     border-radius: 999px;
-    background: var(--tag-bg);
-    color: var(--tag-fg);
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--muted);
+    font-size: 12.5px;
+    cursor: pointer;
+    transition: all 0.15s;
   }
-  .tag:hover {
+  .filter-chip:hover { border-color: var(--accent); color: var(--accent); }
+  .filter-chip.active {
     background: var(--accent-weak);
+    border-color: var(--accent);
     color: var(--accent);
-    text-decoration: none;
+    font-weight: 600;
+  }
+  .chip-count { opacity: 0.55; font-size: 11px; }
+  .archive-line { display: flex; gap: 14px; margin: 10px 0 6px; font-size: 13px; }
+  .archive-line a { color: var(--muted); }
+  .archive-line a:hover { color: var(--accent); }
+  .year-group { padding-bottom: 6px; }
+  .year-label {
+    font-size: 15px;
+    color: var(--muted);
+    font-weight: 600;
+    margin: 18px 0 4px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+  }
+  .blog-empty {
+    text-align: center;
+    color: var(--muted);
+    padding: 40px 0;
+    font-size: 14px;
   }
 </style>
+
+<script>
+  // 轻量搜索 + 标签筛选：纯 DOM 操作，对构建期生成的列表做显隐
+  (function () {
+    var search = document.getElementById('blog-search');
+    var list = document.getElementById('blog-list');
+    var empty = document.getElementById('blog-empty');
+    var chips = document.querySelectorAll('.filter-chip');
+    var activeTag = '*';
+    var kw = '';
+
+    var items = Array.from(list.querySelectorAll('.year-group .item')).map(function (el) {
+      var a = el.querySelector('.title');
+      return { el: el, href: a ? a.getAttribute('href') : '' };
+    });
+    var raw = JSON.parse(list.dataset.raw || '[]');
+    var groups = Array.from(list.querySelectorAll('.year-group'));
+
+    function apply() {
+      var shown = 0;
+      raw.forEach(function (post, i) {
+        var item = items[i];
+        if (!item) return;
+        var matchTag = activeTag === '*' || post.tags.indexOf(activeTag) >= 0;
+        var hay = (post.title + ' ' + post.description + ' ' + post.tags.join(' ')).toLowerCase();
+        var matchKw = !kw || hay.indexOf(kw) >= 0;
+        var vis = matchTag && matchKw;
+        item.el.style.display = vis ? '' : 'none';
+        if (vis) shown++;
+      });
+      groups.forEach(function (g) {
+        var any = Array.from(g.querySelectorAll('.item')).some(function (el) {
+          return el.style.display !== 'none';
+        });
+        g.style.display = any ? '' : 'none';
+      });
+      empty.hidden = shown > 0;
+    }
+
+    search.addEventListener('input', function () {
+      kw = search.value.trim().toLowerCase();
+      apply();
+    });
+    chips.forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        chips.forEach(function (c) { c.classList.remove('active'); });
+        chip.classList.add('active');
+        activeTag = chip.dataset.filter;
+        apply();
+      });
+    });
+  })();
+</script>

@@ -1,0 +1,108 @@
+---
+// 左上角模拟时钟：指针随实时时间自动转动（纯 SVG + 构建期零依赖，JS 仅更新指针角度）
+---
+
+<div class="clock-widget" id="clock-widget" title="当前时间">
+  <svg viewBox="0 0 100 100" aria-hidden="true">
+    <circle cx="50" cy="50" r="47" class="clock-face" />
+    <g class="clock-marks">
+      <line x1="50" y1="6" x2="50" y2="12" />
+      <line x1="50" y1="88" x2="50" y2="94" />
+      <line x1="6" y1="50" x2="12" y2="50" />
+      <line x1="88" y1="50" x2="94" y2="50" />
+      <line x1="19.3" y1="19.3" x2="23.5" y2="23.5" />
+      <line x1="76.5" y1="76.5" x2="80.7" y2="80.7" />
+      <line x1="19.3" y1="80.7" x2="23.5" y2="76.5" />
+      <line x1="76.5" y1="23.5" x2="80.7" y2="19.3" />
+    </g>
+    <line id="clock-hour" x1="50" y1="50" x2="50" y2="29" class="clock-hand-h" />
+    <line id="clock-minute" x1="50" y1="50" x2="50" y2="18" class="clock-hand-m" />
+    <line id="clock-second" x1="50" y1="56" x2="50" y2="14" class="clock-hand-s" />
+    <circle cx="50" cy="50" r="2.6" class="clock-pin" />
+  </svg>
+  <span class="clock-digital mono" id="clock-digital">--:--</span>
+</div>
+
+<style>
+  .clock-widget {
+    position: fixed;
+    top: 76px;
+    left: 18px;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    pointer-events: none;
+  }
+  svg {
+    width: 54px;
+    height: 54px;
+  }
+  .clock-face {
+    fill: color-mix(in srgb, var(--card) 78%, transparent);
+    stroke: var(--border);
+    stroke-width: 1.5;
+    backdrop-filter: blur(6px);
+  }
+  .clock-marks line {
+    stroke: var(--muted);
+    stroke-width: 2.4;
+    stroke-linecap: round;
+  }
+  .clock-hand-h {
+    stroke: var(--fg);
+    stroke-width: 4;
+    stroke-linecap: round;
+  }
+  .clock-hand-m {
+    stroke: var(--fg);
+    stroke-width: 2.6;
+    stroke-linecap: round;
+  }
+  .clock-hand-s {
+    stroke: var(--accent);
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    transition: transform 0.2s cubic-bezier(0.4, 2.2, 0.6, 1);
+  }
+  .clock-pin {
+    fill: var(--accent);
+  }
+  .clock-digital {
+    font-size: 11px;
+    color: var(--muted);
+    background: color-mix(in srgb, var(--card) 78%, transparent);
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 0.5px solid var(--border);
+  }
+  @media (max-width: 1280px) {
+    .clock-widget {
+      display: none;
+    }
+  }
+</style>
+
+<script>
+  (function () {
+    var svgNS = 'http://www.w3.org/2000/svg';
+    var h = document.getElementById('clock-hour');
+    var m = document.getElementById('clock-minute');
+    var s = document.getElementById('clock-second');
+    var dig = document.getElementById('clock-digital');
+    function setTransform(el, deg) {
+      el.setAttribute('transform', 'rotate(' + deg + ' 50 50)');
+    }
+    function tick() {
+      var now = new Date();
+      setTransform(h, ((now.getHours() % 12) + now.getMinutes() / 60) * 30);
+      setTransform(m, (now.getMinutes() + now.getSeconds() / 60) * 6);
+      setTransform(s, now.getSeconds() * 6);
+      dig.textContent =
+        String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    }
+    tick();
+    setInterval(tick, 1000);
+  })();
+</script>

@@ -1,8 +1,7 @@
 ---
-// AURA NODE 管理后台 · 纯客户端单页应用
-// 鉴权：GitHub PAT（repo 权限）通过 GitHub API 验证有效性
-// 数据操作：全部经 GitHub Contents API 读写本仓库
-// AI：内置逻辑优先，无法处理时按后台配置交由大模型（OpenAI 兼容协议）
+// AURA NODE 管理后台 V2
+// 双通道登录：管理员账户（SQLite/IndexedDB）或 GitHub PAT —— 二选一
+// 模块：概览 / 写作（CSDN 式编辑器+草稿+AI 辅助）/ 内容管理 / 访客日志 / 操作日志 / 资料编辑 / KV 配置 / 备份 / AI 助手
 import Base from '../../layouts/Base.astro';
 ---
 
@@ -16,122 +15,46 @@ import Base from '../../layouts/Base.astro';
   import { Octokit } from '@octokit/rest';
   import { marked } from 'marked';
   import DOMPurify from 'dompurify';
-
+  import {
+    initDB, persist, run, all, get,
+    initAdmin, verifyLogin, hasAdmin, hashPassword,
+    saveDraft, listDrafts, deleteDraft,
+    addLog, queryLogs, kvGet, kvSet, kvAll,
+    exportDB, importDB,
+  } from '../../lib/db';
   // ━━━━━━━━━━━ 常量与状态 ━━━━━━━━━━━
   const REPO = { owner: 'WLP-Hub', repo: 'WLP-Hub.github.io', branch: 'main' };
-  const LS = {
-    pat: 'aura_admin_pat',
-    ai: 'aura_ai_config',
-    site: 'aura_site_meta',
-  };
+  const LS = { pat: 'aura_admin_pat', ai: 'aura_ai_config', mode: 'aura_login_mode' };
   const state = {
-    octo: null,
-    user: null,
-    view: 'dash',
-    posts: [],
-    files: {},
+    octo: null, user: null, mode: null, view: 'dash',
+    posts: [], drafts: [], lastCommit: null, ciStatus: null,
+    editorTimer: null,
   };
 
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const md2html = (md) => DOMPurify.sanitize(marked.parse(md || '', { async: false }));
 
-  const esc = (s) =>
-    String(s ?? '').replace(/[&<>"']/g, (c) =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-  // ━━━━━━━━━━━ 登录 / 鉴权 ━━━━━━━━━━━
-  async function login(pat) {
-    const octo = new Octokit({ auth: pat });
-    const { data: user } = await octo.users.getAuthenticated();
-    // 校验对仓库的写权限
-    try {
-      await octo.repos.get({ ...REPO });
-    } catch {
-      throw new Error('PAT 无法访问仓库（需要 repo 权限）');
-    }
-    state.octo = octo;
-    state.user = user;
-    localStorage.setItem(LS.pat, pat);
-    return user;
-  }
-
-  function logout() {
-    localStorage.removeItem(LS.pat);
-    state.octo = null;
-    state.user = null;
-    render();
-  }
-
-  // ━━━━━━━━━━━ 内置运维逻辑（优先于 AI） ━━━━━━━━━━━
-  const builtin = {
-    match(cmd) {
-      const t = cmd.trim().toLowerCase();
-      if (/^(状态|status|站点状态)/.test(t)) return 'status';
-      if (/^(文章|帖子|posts?|列表)/.test(t)) return 'posts';
-      if (/^(流水线|构建|actions?|ci)/.test(t)) return 'ci';
-      if (/^(帮助|help|\?|菜单)/.test(t)) return 'help';
-      return null;
-    },
-    async run(kind, ctx) {
-      switch (kind) {
-        case 'status':
-          return [
-            '站点：AURA NODE · 光环节点（静态交付）',
-            `文章数：${ctx.posts.length}`,
-            `最近提交：${ctx.lastCommit || '未知'}`,
-            `流水线：${ctx.ciStatus || '未知'}`,
-          ].join('\n');
-        case 'posts':
-          return ctx.posts.slice(0, 10).map((p) => `${p.date} ${p.title}`).join('\n') || '（空）';
-        case 'ci':
-          return ctx.ciStatus
-            ? `最近一次工作流：${ctx.ciStatus}`
-            : '无法获取流水线状态（需要 actions:read）';
-        case 'help':
-          return [
-            '可直接执行的内置命令：',
-            '· 状态 —— 查看站点概览',
-            '· 文章 —— 列出最近文章',
-            '· 流水线 —— 查看 CI 状态',
-            '· 帮助 —— 本菜单',
-            '其他输入将转发给已配置的大模型（若未配置则无法处理）。',
-          ].join('\n');
-      }
-    },
-  };
-
-  // ━━━━━━━━━━━ AI 兜底（OpenAI 兼容） ━━━━━━━━━━━
   function getAIConfig() {
-    try {
-      return JSON.parse(localStorage.getItem(LS.ai) || 'null');
-    } catch {
-      return null;
-    }
+    try { return JSON.parse(localStorage.getItem(LS.ai) || 'null'); } catch { return null; }
   }
 
-  async function callLLM(userMsg, history) {
+  async function callLLM(userMsg, systemExtra, history = []) {
     const cfg = getAIConfig();
-    if (!cfg || !cfg.baseUrl || !cfg.apiKey) {
-      return '未配置大模型。请在「AI 设置」中填写 API 地址与密钥；当前请求超出了内置逻辑能力。';
-    }
+    if (!cfg || !cfg.baseUrl || !cfg.apiKey) throw new Error('未配置大模型（后台「AI 助手」页填写 API 地址与 Key）');
     const res = await fetch(cfg.baseUrl.replace(/\/$/, '') + '/chat/completions', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer ' + cfg.apiKey,
-      },
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.apiKey },
       body: JSON.stringify({
         model: cfg.model || 'gpt-4o-mini',
         messages: [
-          {
-            role: 'system',
-            content:
-              '你是 AURA NODE 网站的运维助手。站点是 Astro 静态站托管于 GitHub Pages，数据在仓库 src/content/ 下。回答保持简洁、面向运维决策。',
-          },
+          { role: 'system', content: '你是 AURA NODE 网站的运维与创作助手。' + (systemExtra || '') },
           ...history.slice(-8),
           { role: 'user', content: userMsg },
         ],
-        temperature: 0.3,
+        temperature: 0.4,
       }),
     });
     if (!res.ok) throw new Error('LLM HTTP ' + res.status);
@@ -139,133 +62,201 @@ import Base from '../../layouts/Base.astro';
     return data.choices?.[0]?.message?.content || '（空响应）';
   }
 
-  // ━━━━━━━━━━━ GitHub 数据操作 ━━━━━━━━━━━
-  async function listPosts() {
-    const { data } = await state.octo.repos.getContent({
-      ...REPO,
-      path: 'src/content/blog',
-    });
-    return data.filter((f) => f.name.endsWith('.md')).map((f) => ({
-      name: f.name,
-      path: f.path,
-      sha: f.sha,
-    }));
+  // ━━━━━━━━━━━ GitHub 操作（PAT 通道） ━━━━━━━━━━━
+  async function loginPAT(pat) {
+    const octo = new Octokit({ auth: pat });
+    const { data: user } = await octo.users.getAuthenticated();
+    await octo.repos.get({ ...REPO });
+    state.octo = octo; state.user = user; state.mode = 'pat';
+    localStorage.setItem(LS.pat, pat);
+    localStorage.setItem(LS.mode, 'pat');
+    return user;
   }
 
-  async function readPost(path) {
+  async function tryRestorePAT() {
+    const pat = localStorage.getItem(LS.pat);
+    if (!pat) return false;
+    try { await loginPAT(pat); return true; } catch {
+      localStorage.removeItem(LS.pat);
+      return false;
+    }
+  }
+
+  async function listPosts() {
+    if (!state.octo) return [];
+    const { data } = await state.octo.repos.getContent({ ...REPO, path: 'src/content/blog' });
+    return data.filter((f) => f.name.endsWith('.md')).map((f) => ({ name: f.name, path: f.path, sha: f.sha }));
+  }
+  async function readFile(path) {
     const { data } = await state.octo.repos.getContent({ ...REPO, path });
     return { sha: data.sha, content: atob(data.content.replace(/\n/g, '')) };
   }
-
-  async function writePost(path, content, sha, message) {
+  async function writeFile(path, content, sha, message) {
     await state.octo.repos.createOrUpdateFileContents({
-      ...REPO,
-      path,
-      message: message || 'admin: 更新 ' + path.split('/').pop(),
-      content: btoa(unescape(encodeURIComponent(content))),
-      sha,
+      ...REPO, path, message,
+      content: btoa(unescape(encodeURIComponent(content))), sha,
     });
+    await addLog('content', message, path);
   }
-
-  async function deletePost(path, sha) {
-    await state.octo.repos.deleteFile({
-      ...REPO,
-      path,
-      message: 'admin: 删除 ' + path.split('/').pop(),
-      sha,
-    });
-  }
-
-  async function fetchCILast() {
+  async function fetchRepoMeta() {
+    if (!state.octo) return;
     try {
-      const { data } = await state.octo.actions.listWorkflowRunsForRepo({
-        ...REPO,
-        per_page: 1,
-      });
-      if (!data.workflow_runs.length) return null;
-      const r = data.workflow_runs[0];
-      return `${r.name}（#${r.run_number}）· ${r.conclusion || r.status}`;
-    } catch {
-      return null;
-    }
+      const { data: c } = await state.octo.repos.listCommits({ ...REPO, per_page: 1 });
+      state.lastCommit = c[0] ? c[0].commit.message.split('\n')[0] + '（' + c[0].commit.author.date.slice(0, 10) + '）' : null;
+    } catch {}
+    try {
+      const { data: r } = await state.octo.actions.listWorkflowRunsForRepo({ ...REPO, per_page: 1 });
+      state.ciStatus = r.workflow_runs.length ? r.workflow_runs[0].name + '（#' + r.workflow_runs[0].run_number + '）· ' + (r.workflow_runs[0].conclusion || r.workflow_runs[0].status) : null;
+    } catch { state.ciStatus = null; }
   }
 
-  // ━━━━━━━━━━━ 视图渲染 ━━━━━━━━━━━
+  // 访客日志上报：把浏览器缓冲的访客事件写进仓库 _analytics/YYYY-MM.json（管理员视角触发）
+  async function flushVisitLogs() {
+    if (!state.octo || !window.__auraVisitQueue) return 0;
+    const queue = window.__auraVisitQueue.read();
+    if (!queue.length) return 0;
+    const day = new Date().toISOString().slice(0, 7);
+    const path = '_analytics/' + day + '.json';
+    let existing = [];
+    let sha;
+    try {
+      const { sha: s, content } = await readFile(path);
+      sha = s;
+      existing = JSON.parse(content);
+    } catch { /* 新文件 */ }
+    existing.push(...queue.map((e) => ({ ...e, geo: e.geo || null })));
+    await writeFile(path, JSON.stringify(existing, null, 2), sha, 'analytics: 访客日志上报 ' + queue.length + ' 条');
+    window.__auraVisitQueue.drain();
+    return queue.length;
+  }
+
+  // ━━━━━━━━━━━ 内置运维命令（AI 优先走这里） ━━━━━━━━━━━
+  const builtin = {
+    match(t) {
+      t = t.trim().toLowerCase();
+      if (/^(状态|status)/.test(t)) return 'status';
+      if (/^(文章|posts?)/.test(t)) return 'posts';
+      if (/^(流水线|构建|ci|actions?)/.test(t)) return 'ci';
+      if (/^(日志|logs?)|分析/.test(t)) return 'logs';
+      if (/^(访客|访问)/.test(t)) return 'visits';
+      if (/^(帮助|help|\?)/.test(t)) return 'help';
+      return null;
+    },
+    async run(kind) {
+      switch (kind) {
+        case 'status': return ['站点：AURA NODE（静态交付）', '文章数：' + state.posts.length, '最近提交：' + (state.lastCommit || '未知'), '流水线：' + (state.ciStatus || '未知')].join('\n');
+        case 'posts': return state.posts.slice(0, 10).map((p) => p.name).join('\n') || '（空）';
+        case 'ci': return state.ciStatus || '无法获取（需 PAT 且 actions 读权限）';
+        case 'logs': {
+          const rows = queryLogs({ limit: 15 });
+          return rows.map((r) => r.time + ' [' + r.module + '] ' + r.action).join('\n') || '（暂无日志）';
+        }
+        case 'visits': {
+          const q = window.__auraVisitQueue ? window.__auraVisitQueue.read() : [];
+          return '本地待上报访客事件 ' + q.length + ' 条（在「访客日志」页上报入库）';
+        }
+        case 'help': return ['内置命令：状态 / 文章 / 流水线 / 日志 / 访客 / 帮助', '其余输入转发大模型。'];
+        }
+    },
+  };
+
+  // ━━━━━━━━━━━ 视图框架 ━━━━━━━━━━━
   function render() {
     const root = $('#admin-root');
-    if (!state.user) {
-      root.innerHTML = loginView();
-      $('#login-form').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const pat = $('#pat-input').value.trim();
-        const btn = $('#login-btn');
-        btn.disabled = true;
-        btn.textContent = '验证中…';
-        try {
-          await login(pat);
-          await refreshData();
-          render();
-        } catch (err) {
-          $('#login-error').textContent = '登录失败：' + (err.message || '无效的 PAT');
-          btn.disabled = false;
-          btn.textContent = '进入后台';
-        }
-      });
-      return;
-    }
+    if (!state.user) { root.innerHTML = loginView(); bindLogin(); return; }
     root.innerHTML = shellView();
     bindShell();
     renderView();
   }
 
-  async function refreshData() {
+  function bindLogin() {
+    const form = $('#login-form');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const mode = form.dataset.mode;
+      const btn = $('#login-btn');
+      btn.disabled = true; btn.textContent = '验证中…';
+      try {
+        if (mode === 'account') {
+          const name = $('#acc-name').value.trim();
+          const pass = $('#acc-pass').value;
+          if (!hasAdmin()) {
+            if (!name || !pass) throw new Error('首次使用请设置管理员用户名与密码');
+            await initAdmin(name, pass);
+            await addLog('auth', '管理员账户初始化', name);
+          }
+          const u = await verifyLogin(name, pass);
+          if (!u) throw new Error('用户名或密码错误');
+          state.user = { login: u.username }; state.mode = 'account';
+          localStorage.setItem(LS.mode, 'account');
+          await tryRestorePAT(); // 账号模式下尽力恢复 PAT 用于内容发布
+        } else {
+          await loginPAT($('#pat-input').value.trim());
+          await addLog('auth', 'PAT 登录成功', state.user.login);
+        }
+        await afterLogin();
+        render();
+      } catch (err) {
+        $('#login-error').textContent = '失败：' + (err.message || '未知错误');
+        btn.disabled = false; btn.textContent = '进入后台';
+      }
+    });
+
+    $$('.login-tab').forEach((t) => t.addEventListener('click', () => {
+      $$('.login-tab').forEach((x) => x.classList.toggle('active', x === t));
+      form.dataset.mode = t.dataset.mode;
+      $('#account-fields').hidden = t.dataset.mode !== 'account';
+      $('#pat-fields').hidden = t.dataset.mode !== 'pat';
+      $('#login-btn').textContent = t.dataset.mode === 'account' ? (hasAdmin() ? '登录' : '初始化并进入') : '进入后台';
+    }));
+  }
+
+  async function afterLogin() {
     state.posts = await listPosts();
-    state.ciStatus = (await fetchCILast()) || '未知';
-    try {
-      const { data } = await state.octo.repos.listCommits({ ...REPO, per_page: 1 });
-      state.lastCommit = data[0]
-        ? `${data[0].commit.message.split('\n')[0]}（${data[0].commit.author.date.slice(0, 10)}）`
-        : null;
-    } catch {
-      state.lastCommit = null;
-    }
+    await fetchRepoMeta();
+    state.drafts = listDrafts();
   }
 
   function loginView() {
+    const mode = localStorage.getItem(LS.mode) || 'account';
     return `
     <div class="login-box card-surface">
       <h1 class="login-title">AURA NODE <span class="grad-text">控制台</span></h1>
-      <p class="muted">使用 GitHub Personal Access Token 登录（需 repo 权限）</p>
-      <form id="login-form">
-        <input id="pat-input" type="password" placeholder="ghp_… / github_pat_…" autocomplete="off" required />
-        <button id="login-btn" class="btn-primary" type="submit">进入后台</button>
+      <div class="login-tabs">
+        <button class="login-tab ${mode === 'account' ? 'active' : ''}" data-mode="account">管理员账户</button>
+        <button class="login-tab ${mode === 'pat' ? 'active' : ''}" data-mode="pat">GitHub PAT</button>
+      </div>
+      <form id="login-form" data-mode="${mode}">
+        <div id="account-fields" ${mode === 'pat' ? 'hidden' : ''}>
+          <input id="acc-name" placeholder="管理员用户名" autocomplete="username" />
+          <input id="acc-pass" type="password" placeholder="密码（首次即设置）" autocomplete="current-password" />
+          <p class="login-hint muted">账户数据存于本机 SQLite（IndexedDB）。发布内容仍需 PAT（登录后可在概览绑定）。</p>
+        </div>
+        <div id="pat-fields" ${mode === 'account' ? 'hidden' : ''}>
+          <input id="pat-input" type="password" placeholder="github_pat_…（需 Contents 读写）" autocomplete="off" />
+          <p class="login-hint muted">PAT 仅存本浏览器，直连 GitHub API。</p>
+        </div>
+        <button id="login-btn" class="btn-primary" type="submit">${mode === 'account' ? (hasAdmin() ? '登录' : '初始化并进入') : '进入后台'}</button>
         <p id="login-error" class="login-error"></p>
       </form>
-      <p class="login-hint muted">Token 仅保存在你的浏览器 localStorage，不经过任何第三方服务器，直接与 GitHub API 通信。</p>
     </div>`;
   }
 
   function shellView() {
     const items = [
-      ['dash', '概览'],
-      ['posts', '内容管理'],
-      ['meta', '资料编辑'],
-      ['ai', 'AI 助手'],
+      ['dash', '概览'], ['write', '✍ 写作'], ['posts', '内容管理'],
+      ['vlogs', '访客日志'], ['ologs', '操作日志'],
+      ['meta', '资料编辑'], ['kv', '站点配置'], ['backup', '数据备份'], ['ai', 'AI 助手'],
     ];
     return `
     <div class="admin-layout">
       <aside class="admin-side card-surface">
         <div class="admin-brand">AURA NODE <span class="grad-text">控制台</span></div>
         <nav class="admin-nav">
-          ${items
-            .map(
-              ([k, label]) =>
-                `<button data-view="${k}" class="admin-nav-btn ${state.view === k ? 'active' : ''}">${label}</button>`
-            )
-            .join('')}
+          ${items.map(([k, label]) => `<button data-view="${k}" class="admin-nav-btn ${state.view === k ? 'active' : ''}">${label}</button>`).join('')}
         </nav>
         <div class="admin-side-foot">
-          <span class="mono muted">${esc(state.user.login)}</span>
+          <span class="mono muted">${esc(state.user.login)}${state.octo ? '' : ' · 无PAT'}</span>
           <button id="logout-btn" class="btn-ghost">退出登录</button>
         </div>
       </aside>
@@ -274,175 +265,303 @@ import Base from '../../layouts/Base.astro';
   }
 
   function bindShell() {
-    $$('.admin-nav-btn').forEach((b) =>
-      b.addEventListener('click', () => {
-        state.view = b.dataset.view;
-        $$('.admin-nav-btn').forEach((x) => x.classList.toggle('active', x === b));
-        renderView();
-      })
-    );
-    $('#logout-btn').addEventListener('click', logout);
+    $$('.admin-nav-btn').forEach((b) => b.addEventListener('click', () => {
+      state.view = b.dataset.view;
+      $$('.admin-nav-btn').forEach((x) => x.classList.toggle('active', x === b));
+      renderView();
+    }));
+    $('#logout-btn').addEventListener('click', async () => {
+      await addLog('auth', '退出登录', state.user.login);
+      localStorage.removeItem(LS.pat);
+      state.octo = null; state.user = null; state.mode = null;
+      render();
+    });
   }
 
   function renderView() {
     const main = $('#admin-main');
     switch (state.view) {
       case 'dash': return renderDash(main);
+      case 'write': return renderWrite(main);
       case 'posts': return renderPosts(main);
+      case 'vlogs': return renderVisitLogs(main);
+      case 'ologs': return renderOpLogs(main);
       case 'meta': return renderMeta(main);
+      case 'kv': return renderKV(main);
+      case 'backup': return renderBackup(main);
       case 'ai': return renderAI(main);
     }
   }
 
+  // ━━ 概览 ━━
   function renderDash(main) {
     main.innerHTML = `
     <h1 class="view-title">概览</h1>
     <div class="stat-grid">
-      <div class="card-surface stat-card"><span class="stat-num">${state.posts.length}</span><span class="muted">文章数</span></div>
-      <div class="card-surface stat-card"><span class="stat-num">${state.ciStatus || '…'}</span><span class="muted">最近流水线</span></div>
+      <div class="card-surface stat-card"><span class="stat-num">${state.posts.length}</span><span class="muted">已发布文章</span></div>
+      <div class="card-surface stat-card"><span class="stat-num">${state.drafts.length}</span><span class="muted">本地草稿</span></div>
+      <div class="card-surface stat-card"><span class="stat-num">${queryLogs({ limit: 1000 }).length}</span><span class="muted">操作日志条数</span></div>
     </div>
-    <div class="card-surface dash-commit">
-      <h3>最近提交</h3>
-      <p class="mono muted">${esc(state.lastCommit || '未知')}</p>
-    </div>
-    <div class="card-surface">
-      <h3>快捷操作</h3>
-      <div class="quick-actions">
-        <button class="btn-primary" data-view="posts">写新文章</button>
-        <button class="btn-ghost" data-view="ai">问 AI 助手</button>
-      </div>
+    <div class="card-surface dash-block">
+      <h3>仓库与流水线</h3>
+      <p class="mono muted">${esc(state.lastCommit || '—（未绑定 PAT）')}</p>
+      <p class="mono muted">${esc(state.ciStatus || '—')}</p>
     </div>`;
-    $$('.quick-actions button[data-view]', main).forEach((b) =>
-      b.addEventListener('click', () => {
-        state.view = b.dataset.view;
-        $$('.admin-nav-btn').forEach((x) => x.classList.toggle('active', x.dataset.view === state.view));
-        renderView();
-      })
-    );
   }
 
+  // ━━ 写作（CSDN 式：工具栏 + 左右分屏 + 草稿自动保存 + AI 辅助） ━━
+  function renderWrite(main) {
+    main.innerHTML = `
+    <div class="view-head">
+      <h1 class="view-title">写作</h1>
+      <div class="write-actions">
+        <button id="ai-summary" class="btn-ghost">AI 摘要</button>
+        <button id="ai-tags" class="btn-ghost">AI 标签</button>
+        <button id="ai-polish" class="btn-ghost">AI 润色</button>
+        <button id="publish" class="btn-primary">发布到博客</button>
+      </div>
+    </div>
+    <div class="write-meta card-surface">
+      <input id="w-title" placeholder="文章标题" value="${esc(state.draft?.title || '')}" />
+      <input id="w-desc" placeholder="一句话摘要（AI 可代写）" value="${esc(state.draft?.desc || '')}" />
+      <input id="w-tags" placeholder="标签（逗号分隔，AI 可代拟）" value="${esc(state.draft?.tagsStr || '')}" />
+      <input id="w-date" type="date" value="${new Date().toISOString().slice(0, 10)}" />
+    </div>
+    <div class="editor-toolbar card-surface">
+      <button data-cmd="h2" title="二级标题">H2</button>
+      <button data-cmd="h3" title="三级标题">H3</button>
+      <span class="tb-sep"></span>
+      <button data-cmd="bold" title="粗体">B</button>
+      <button data-cmd="italic" title="斜体">I</button>
+      <button data-cmd="code" title="行内代码">&lt;/&gt;</button>
+      <span class="tb-sep"></span>
+      <button data-cmd="quote" title="引用">❝</button>
+      <button data-cmd="ul" title="列表">•≡</button>
+      <button data-cmd="ol" title="有序列表">1≡</button>
+      <span class="tb-sep"></span>
+      <button data-cmd="link" title="链接">🔗</button>
+      <button data-cmd="image" title="图片">🖼️</button>
+      <button data-cmd="codeblock" title="代码块">{ }</button>
+      <span class="tb-status muted" id="draft-status">草稿自动保存：开</span>
+    </div>
+    <div class="split-editor">
+      <textarea id="w-body" placeholder="在这里用 Markdown 写作…支持左侧工具栏、实时预览、AI 辅助">${esc(state.draft?.content || '')}</textarea>
+      <div id="w-preview" class="prose preview-pane"></div>
+    </div>
+    <p id="w-status" class="muted write-status"></p>`;
+
+    const body = $('#w-body', main);
+    const preview = $('#w-preview', main);
+    let draftState = state.draft || { title: '', desc: '', tagsStr: '', content: '' };
+
+    function refreshPreview() { preview.innerHTML = md2html(body.value); }
+    function collectDraft() {
+      return {
+        title: $('#w-title', main).value, desc: $('#w-desc', main).value,
+        tagsStr: $('#w-tags', main).value, content: body.value,
+      };
+    }
+    async function autoSave() {
+      draftState = collectDraft();
+      saveDraft({ title: draftState.title, desc: draftState.desc, tagsStr: draftState.tagsStr }, draftState.content);
+      state.draft = draftState;
+      $('#draft-status', main).textContent = '草稿已保存 ' + new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    }
+
+    refreshPreview();
+    body.addEventListener('input', () => {
+      refreshPreview();
+      clearTimeout(state.editorTimer);
+      state.editorTimer = setTimeout(autoSave, 1200);
+    });
+    ['#w-title', '#w-desc', '#w-tags'].forEach((s) =>
+      $(s, main).addEventListener('input', () => {
+        clearTimeout(state.editorTimer);
+        state.editorTimer = setTimeout(autoSave, 1500);
+      }));
+
+    // 工具栏命令
+    $$('.editor-toolbar button[data-cmd]', main).forEach((btn) => btn.addEventListener('click', () => {
+      const cmd = btn.dataset.cmd;
+      const wrap = {
+        h2: ['\n## ', '\n'], h3: ['\n### ', '\n'], bold: ['**', '**'], italic: ['*', '*'],
+        code: ['`', '`'], quote: ['\n> ', '\n'], ul: ['\n- ', '\n'], ol: ['\n1. ', '\n'],
+        link: ['[', '](https://)'], image: ['![', '](图片地址)'], codeblock: ['\n```\n', '\n```\n'],
+      }[cmd];
+      const start = body.selectionStart, end = body.selectionEnd;
+      const sel = body.value.slice(start, end) || '';
+      body.setRangeText(wrap[0] + sel + wrap[1], start, end, 'select');
+      refreshPreview();
+      body.focus();
+    }));
+
+    // AI 辅助
+    async function aiAction(kind) {
+      const d = collectDraft();
+      if (!d.content && kind !== 'summary') { $('#w-status', main).textContent = '先写点内容再让 AI 帮忙'; return; }
+      const btn = $(kind === 'summary' ? '#ai-summary' : kind === 'tags' ? '#ai-tags' : '#ai-polish', main);
+      btn.disabled = true; btn.textContent = 'AI 处理中…';
+      $('#w-status', main).textContent = '';
+      try {
+        if (kind === 'summary') {
+          const out = await callLLM('为以下文章生成一句话摘要（30字内，中文，直接输出摘要文本）：\n' + d.content.slice(0, 3000));
+          $('#w-desc', main).value = out.replace(/^["「]|["」]$/g, '').trim();
+        } else if (kind === 'tags') {
+          const out = await callLLM('为以下文章生成 3-5 个中文标签，只输出逗号分隔的标签，无其他文字：\n' + (d.title + '\n' + d.content).slice(0, 3000));
+          $('#w-tags', main).value = out.replace(/[。.\n]/g, '').trim();
+        } else if (kind === 'polish') {
+          const out = await callLLM('润色以下 Markdown 文章，保持结构与代码块不动，仅改进行文。直接输出全文：\n' + d.content.slice(0, 8000));
+          body.value = out;
+          refreshPreview();
+        }
+        $('#w-status', main).textContent = 'AI ' + (kind === 'summary' ? '摘要' : kind === 'tags' ? '标签' : '润色') + '完成 ✓';
+        autoSave();
+      } catch (err) {
+        $('#w-status', main).textContent = 'AI 失败：' + err.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = kind === 'summary' ? 'AI 摘要' : kind === 'tags' ? 'AI 标签' : 'AI 润色';
+      }
+    }
+    $('#ai-summary', main).addEventListener('click', () => aiAction('summary'));
+    $('#ai-tags', main).addEventListener('click', () => aiAction('tags'));
+    $('#ai-polish', main).addEventListener('click', () => aiAction('polish'));
+
+    // 发布
+    $('#publish', main).addEventListener('click', async () => {
+      const d = collectDraft();
+      const date = $('#w-date', main).value;
+      if (!state.octo) { $('#w-status', main).textContent = '发布需要 PAT（用 PAT 重新登录或概览绑定）'; return; }
+      if (!d.title || !d.desc || !date || !d.content) { $('#w-status', main).textContent = '标题/摘要/日期/正文均必填'; return; }
+      const btn = $('#publish', main);
+      btn.disabled = true; btn.textContent = '发布中…';
+      try {
+        const tags = d.tagsStr.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
+        const fm = `---\ntitle: ${JSON.stringify(d.title)}\ndescription: ${JSON.stringify(d.desc)}\npubDate: ${date}\ntags: ${JSON.stringify(tags)}\n---\n\n`;
+        const slug = slugify(d.title);
+        const path = `src/content/blog/${date}-${slug}.md`;
+        let sha;
+        try { sha = (await readFile(path)).sha; } catch {}
+        await writeFile(path, fm + d.content, sha, 'admin: 发布《' + d.title + '》');
+        $('#w-status', main).textContent = '已发布 ✓ 流水线构建中，约 2 分钟后上线';
+        await addLog('publish', '发布文章', d.title);
+        state.posts = await listPosts();
+        body.value = ''; refreshPreview();
+        run('DELETE FROM drafts WHERE title LIKE ?', ['%' + d.title + '%']);
+      } catch (err) {
+        $('#w-status', main).textContent = '失败：' + err.message;
+      } finally {
+        btn.disabled = false; btn.textContent = '发布到博客';
+      }
+    });
+  }
+
+  function slugify(s) {
+    return s.toLowerCase().replace(/[^\u4e00-\u9fa5a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'post';
+  }
+
+  // ━━ 内容管理（含文件夹导入） ━━
   function renderPosts(main) {
     main.innerHTML = `
     <div class="view-head">
       <h1 class="view-title">内容管理</h1>
-      <button id="new-post-btn" class="btn-primary">＋ 新文章</button>
+      <div class="write-actions">
+        <label class="btn-ghost import-label">导入文件夹
+          <input id="import-dir" type="file" webkitdirectory multiple hidden />
+        </label>
+        <button id="new-post-btn" class="btn-primary">＋ 新文章</button>
+      </div>
     </div>
-    <div class="card-surface post-editor" id="post-editor" hidden>
-      <input id="post-title" placeholder="文章标题（必填）" />
-      <input id="post-date" placeholder="发布日期 YYYY-MM-DD（必填）" value="${new Date().toISOString().slice(0, 10)}" />
-      <input id="post-tags" placeholder="标签，逗号分隔，如：Linux, 运维" />
-      <input id="post-desc" placeholder="一句话摘要（必填）" />
-      <textarea id="post-body" rows="14" placeholder="正文（Markdown）…"></textarea>
+    <div class="card-surface import-panel" id="import-panel" hidden>
+      <h3>批量导入预览（按文件章节生成，发布后进入构建）</h3>
+      <ul id="import-list" class="import-list"></ul>
       <div class="editor-actions">
-        <button id="post-save" class="btn-primary">保存并发布</button>
-        <button id="post-cancel" class="btn-ghost">取消</button>
-        <span id="editor-status" class="muted"></span>
+        <button id="import-publish" class="btn-primary">全部发布</button>
+        <button id="import-cancel" class="btn-ghost">取消</button>
       </div>
     </div>
     <ul class="post-list-admin">
-      ${state.posts
-        .map(
-          (p) => `
-        <li class="card-surface post-row">
-          <span class="mono post-name" title="${esc(p.path)}">${esc(p.name)}</span>
-          <span class="post-actions">
-            <button class="btn-ghost" data-edit="${esc(p.path)}">编辑</button>
-            <button class="btn-danger" data-del="${esc(p.path)}">删除</button>
-          </span>
-        </li>`
-        )
-        .join('')}
+      ${state.posts.map((p) => `
+      <li class="card-surface post-row">
+        <span class="mono post-name" title="${esc(p.path)}">${esc(p.name)}</span>
+        <span class="post-actions">
+          <button class="btn-ghost" data-edit="${esc(p.path)}">编辑</button>
+          <button class="btn-danger" data-del="${esc(p.path)}">删除</button>
+        </span>
+      </li>`).join('')}
     </ul>`;
 
-    let editingPath = null;
-    let editingSha = null;
+    let importQueue = [];
 
-    const editor = $('#post-editor', main);
-    $('#new-post-btn', main).addEventListener('click', () => {
-      editingPath = null;
-      editingSha = null;
-      $('#post-title', editor).value = '';
-      $('#post-date', editor).value = new Date().toISOString().slice(0, 10);
-      $('#post-tags', editor).value = '';
-      $('#post-desc', editor).value = '';
-      $('#post-body', editor).value = '';
-      editor.hidden = false;
+    $('#import-dir', main).addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files).filter((f) => /\.(md|txt)$/i.test(f.name));
+      if (!files.length) return;
+      importQueue = [];
+      for (const f of files) {
+        const text = await f.text();
+        const fm = parseFrontmatter(text);
+        const title = fm.title || f.name.replace(/\.(md|txt)$/i, '');
+        const h2s = (text.match(/^##\s+.+$/gm) || []).length;
+        importQueue.push({ title, body: text, chapters: h2s, date: f.lastModified ? new Date(f.lastModified).toISOString().slice(0, 10) : null });
+      }
+      importQueue.sort((a, b) => a.title.localeCompare(b.title, 'zh-CN', { numeric: true }));
+      const panel = $('#import-panel', main);
+      panel.hidden = false;
+      $('#import-list', main).innerHTML = importQueue.map((p, i) => `
+        <li>
+          <span>${esc(p.title)}</span>
+          <span class="muted">${p.chapters} 个章节 · ${(p.body.length / 1000).toFixed(1)}k 字</span>
+        </li>`).join('');
     });
-    $('#post-cancel', editor).addEventListener('click', () => (editor.hidden = true));
 
-    $$('button[data-edit]', main).forEach((b) =>
-      b.addEventListener('click', async () => {
-        const path = b.dataset.edit;
-        const { sha, content } = await readPost(path);
-        editingPath = path;
-        editingSha = sha;
-        const fm = parseFrontmatter(content);
-        $('#post-title', editor).value = fm.title || '';
-        $('#post-date', editor).value = fm.pubDate || '';
-        $('#post-tags', editor).value = (fm.tags || []).join(', ');
-        $('#post-desc', editor).value = fm.description || '';
-        $('#post-body', editor).value = fm.body || '';
-        editor.hidden = false;
-        editor.scrollIntoView({ behavior: 'smooth' });
-      })
-    );
-
-    $$('button[data-del]', main).forEach((b) =>
-      b.addEventListener('click', async () => {
-        const path = b.dataset.del;
-        if (!confirm('确认删除 ' + path.split('/').pop() + '？此操作会直接提交到 main。')) return;
-        b.disabled = true;
-        try {
-          const { sha } = await readPost(path);
-          await deletePost(path, sha);
-          state.posts = await listPosts();
-          renderView();
-        } catch (err) {
-          alert('删除失败：' + err.message);
-          b.disabled = false;
-        }
-      })
-    );
-
-    $('#post-save', editor).addEventListener('click', async () => {
-      const title = $('#post-title', editor).value.trim();
-      const date = $('#post-date', editor).value.trim();
-      const desc = $('#post-desc', editor).value.trim();
-      if (!title || !date || !desc) {
-        $('#editor-status', editor).textContent = '标题、日期、摘要为必填';
-        return;
-      }
-      const tags = $('#post-tags', editor).value.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
-      const body = $('#post-body', editor).value;
-      const content = buildFrontmatter({ title, pubDate: date, description: desc, tags }) + '\n' + body;
-      let path = editingPath;
-      if (!path) {
-        const slug = slugify(title);
-        path = `src/content/blog/${date}-${slug}.md`;
-      }
-      const btn = $('#post-save', editor);
+    $('#import-cancel', main).addEventListener('click', () => { $('#import-panel', main).hidden = true; importQueue = []; });
+    $('#import-publish', main).addEventListener('click', async () => {
+      if (!state.octo) { alert('需要 PAT 登录才能发布'); return; }
+      const btn = $('#import-publish', main);
       btn.disabled = true;
-      $('#editor-status', editor).textContent = '提交中…';
-      try {
-        let sha = editingSha;
-        if (path !== editingPath || !sha) {
-          try {
-            const existing = await readPost(path);
-            sha = existing.sha;
-          } catch {
-            sha = undefined;
-          }
+      let ok = 0;
+      for (const p of importQueue) {
+        const date = p.date || new Date().toISOString().slice(0, 10);
+        const slug = slugify(p.title);
+        const path = `src/content/blog/${date}-${slug}.md`;
+        const fm = parseFrontmatter(p.body);
+        const content = buildFM({ title: p.title, desc: fm.description || p.title, date, tags: fm.tags || [] }) + '\n' + (fm.body || p.body);
+        try {
+          let sha;
+          try { sha = (await readFile(path)).sha; } catch {}
+          await writeFile(path, content, sha, 'admin: 导入《' + p.title + '》');
+          ok++;
+        } catch (err) {
+          console.error(err);
         }
-        await writePost(path, content, sha, 'admin: 发布《' + title + '》');
-        state.posts = await listPosts();
-        editor.hidden = true;
-        renderView();
-      } catch (err) {
-        $('#editor-status', editor).textContent = '失败：' + err.message;
-      } finally {
-        btn.disabled = false;
       }
+      await addLog('import', '批量导入文章', ok + '/' + importQueue.length + ' 篇');
+      state.posts = await listPosts();
+      renderView();
     });
+
+    $('#new-post-btn', main).addEventListener('click', () => {
+      state.view = 'write'; state.draft = null;
+      $$('.admin-nav-btn').forEach((x) => x.classList.toggle('active', x.dataset.view === 'write'));
+      renderView();
+    });
+    $$('.post-row button[data-edit]', main).forEach((b) => b.addEventListener('click', async () => {
+      const { content } = await readFile(b.dataset.edit);
+      const fm = parseFrontmatter(content);
+      state.draft = { title: fm.title || '', desc: fm.description || '', tagsStr: (fm.tags || []).join(', '), content: fm.body || content };
+      state.view = 'write';
+      $$('.admin-nav-btn').forEach((x) => x.classList.toggle('active', x.dataset.view === 'write'));
+      renderView();
+    }));
+    $$('.post-row button[data-del]', main).forEach((b) => b.addEventListener('click', async () => {
+      const path = b.dataset.del;
+      if (!confirm('确认删除 ' + path.split('/').pop() + '？')) return;
+      const { sha } = await readFile(path);
+      await state.octo.repos.deleteFile({ ...REPO, path, message: 'admin: 删除 ' + path.split('/').pop(), sha });
+      await addLog('content', '删除文章', path);
+      state.posts = await listPosts();
+      renderView();
+    }));
   }
 
   function parseFrontmatter(raw) {
@@ -453,85 +572,245 @@ import Base from '../../layouts/Base.astro';
       const kv = line.match(/^(\w+):\s*(.*)$/);
       if (!kv) return;
       let v = kv[2].trim();
-      if (v.startsWith('[')) {
-        try { v = JSON.parse(v.replace(/'/g, '"')); } catch {}
-      } else if (v.startsWith('"')) {
-        try { v = JSON.parse(v); } catch {}
-      }
+      if (v.startsWith('[')) { try { v = JSON.parse(v.replace(/'/g, '"')); } catch {} }
+      else if (v.startsWith('"')) { try { v = JSON.parse(v); } catch {} }
       out[kv[1]] = v;
     });
     return out;
   }
-
-  function buildFrontmatter({ title, pubDate, description, tags = [], updatedDate }) {
-    let fm = `---\ntitle: ${JSON.stringify(title)}\ndescription: ${JSON.stringify(description)}\npubDate: ${pubDate}\n`;
-    if (updatedDate) fm += `updatedDate: ${updatedDate}\n`;
-    if (tags.length) fm += `tags: ${JSON.stringify(tags)}\n`;
-    return fm + '---\n';
+  function buildFM({ title, desc, date, tags }) {
+    return `---\ntitle: ${JSON.stringify(title)}\ndescription: ${JSON.stringify(desc)}\npubDate: ${date}\ntags: ${JSON.stringify(tags)}\n---`;
   }
 
-  function slugify(s) {
-    return s
-      .toLowerCase()
-      .replace(/[^\u4e00-\u9fa5a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 60) || 'post';
+  // ━━ 访客日志 ━━
+  function renderVisitLogs(main) {
+    const q = window.__auraVisitQueue ? window.__auraVisitQueue.read() : [];
+    main.innerHTML = `
+    <h1 class="view-title">访客日志</h1>
+    <p class="muted">本机浏览器缓冲的访客事件（${q.length} 条）。点击「上报入库」经 PAT 写入仓库 _analytics/ 目录（不参与构建发布）。已入库数据可在 GitHub 私有目录查看，或由 AI 助手分析。</p>
+    <div class="editor-actions" style="margin-bottom:14px">
+      <button id="flush-visits" class="btn-primary">上报入库</button>
+      <button id="clear-visits" class="btn-ghost">清空本机缓冲</button>
+      <span id="flush-status" class="muted"></span>
+    </div>
+    <div class="card-surface log-table-wrap">
+      <table class="log-table">
+        <thead><tr><th>时间</th><th>页面</th><th>来源</th><th>位置</th><th>设备/网络</th></tr></thead>
+        <tbody>
+          ${q.slice().reverse().slice(0, 100).map((e) => `
+          <tr>
+            <td class="mono">${esc((e.t || '').replace('T', ' ').slice(0, 19))}</td>
+            <td>${esc(e.path)}</td>
+            <td class="mono">${esc(String(e.ref).slice(0, 40))}</td>
+            <td>${esc(e.geo || '—')}</td>
+            <td class="mono">${esc(e.screen + ' ' + (e.net || ''))}</td>
+          </tr>`).join('') || '<tr><td colspan="5" class="muted">暂无事件</td></tr>'}
+        </tbody>
+      </table>
+    </div>`;
+
+    $('#flush-visits', main).addEventListener('click', async () => {
+      try {
+        const n = await flushVisitLogs();
+        $('#flush-status', main).textContent = n ? '已上报 ' + n + ' 条 ✓' : '无待上报数据';
+        if (n) renderView();
+      } catch (err) { $('#flush-status', main).textContent = '失败：' + err.message; }
+    });
+    $('#clear-visits', main).addEventListener('click', () => {
+      window.__auraVisitQueue && window.__auraVisitQueue.clear();
+      renderView();
+    });
   }
 
+  // ━━ 操作日志（筛选 + AI 分析） ━━
+  function renderOpLogs(main) {
+    main.innerHTML = `
+    <h1 class="view-title">操作日志</h1>
+    <div class="log-filters">
+      <input id="log-kw" placeholder="关键词（动作/详情）" />
+      <select id="log-module">
+        <option value="">全部模块</option>
+        <option>auth</option><option>content</option><option>publish</option>
+        <option>import</option><option>analytics</option><option>ai</option><option>system</option>
+      </select>
+      <select id="log-level">
+        <option value="">全部级别</option><option>info</option><option>warn</option><option>error</option>
+      </select>
+      <button id="log-refresh" class="btn-ghost">刷新</button>
+      <button id="log-ai" class="btn-primary">AI 分析日志</button>
+    </div>
+    <div class="card-surface log-table-wrap">
+      <table class="log-table">
+        <thead><tr><th>时间</th><th>模块</th><th>级别</th><th>动作</th><th>详情</th></tr></thead>
+        <tbody id="log-body"></tbody>
+      </table>
+    </div>
+    <div class="card-surface ai-log-result" id="ai-log-result" hidden></div>`;
+
+    function refresh() {
+      const rows = queryLogs({
+        kw: $('#log-kw', main).value.trim(),
+        module: $('#log-module', main).value,
+        level: $('#log-level', main).value,
+        limit: 200,
+      });
+      $('#log-body', main).innerHTML = rows.map((r) => `
+        <tr>
+          <td class="mono">${esc(r.time)}</td>
+          <td>${esc(r.module)}</td>
+          <td><span class="lv lv-${esc(r.level)}">${esc(r.level)}</span></td>
+          <td>${esc(r.action)}</td>
+          <td class="mono">${esc(String(r.detail).slice(0, 60))}</td>
+        </tr>`).join('') || '<tr><td colspan="5" class="muted">无匹配日志</td></tr>';
+    }
+    ['#log-kw', '#log-module', '#log-level'].forEach((s) => {
+      $(s, main).addEventListener('input', refresh);
+      $(s, main).addEventListener('change', refresh);
+    });
+    $('#log-refresh', main).addEventListener('click', refresh);
+    refresh();
+
+    $('#log-ai', main).addEventListener('click', async () => {
+      const btn = $('#log-ai', main);
+      btn.disabled = true; btn.textContent = '分析中…';
+      const box = $('#ai-log-result', main);
+      box.hidden = false;
+      box.textContent = '正在分析…';
+      try {
+        const rows = queryLogs({ limit: 150 });
+        const text = rows.map((r) => [r.time, r.module, r.level, r.action, r.detail].join(' | ')).join('\n');
+        const out = await callLLM('分析以下站点操作日志，指出异常、高频操作与建议（简洁中文，分点）：\n' + text.slice(0, 6000));
+        box.textContent = out;
+        await addLog('ai', 'AI 分析操作日志', '分析 ' + rows.length + ' 条');
+      } catch (err) {
+        box.textContent = 'AI 分析失败：' + err.message + '（先在「AI 助手」页配置 API）';
+      } finally {
+        btn.disabled = false; btn.textContent = 'AI 分析日志';
+      }
+    });
+  }
+
+  // ━━ 资料编辑 ━━
   function renderMeta(main) {
-    const ai = getAIConfig() || {};
     main.innerHTML = `
     <h1 class="view-title">资料编辑</h1>
-    <p class="muted">以下操作直接修改仓库文件并触发发布，逐项独立保存。</p>
     <div class="card-surface meta-block">
-      <h3>近况（src/content/now.md）</h3>
-      <textarea id="meta-now" rows="6">${esc(state.nowContent || '')}</textarea>
+      <h3>近况 now.md</h3>
+      <textarea id="meta-now" rows="6"></textarea>
       <button id="save-now" class="btn-primary">保存近况</button>
     </div>
     <div class="card-surface meta-block">
-      <h3>友链（src/content/links.json）</h3>
-      <textarea id="meta-links" rows="8" class="mono">${esc(state.linksContent || '[]')}</textarea>
+      <h3>友链 links.json</h3>
+      <textarea id="meta-links" rows="8" class="mono"></textarea>
       <button id="save-links" class="btn-primary">保存友链</button>
     </div>
     <p class="meta-status muted" id="meta-status"></p>`;
-
-    // 懒加载当前内容
     (async () => {
       try {
-        const now = await readPost('src/content/now.md');
-        state.nowContent = now.content;
-        state.nowSha = now.sha;
-        $('#meta-now', main).value = now.content;
-        const links = await readPost('src/content/links.json');
-        state.linksContent = links.content;
-        state.linksSha = links.sha;
-        $('#meta-links', main).value = links.content;
-      } catch (err) {
-        $('#meta-status', main).textContent = '读取失败：' + err.message;
-      }
+        $('#meta-now', main).value = (await readFile('src/content/now.md')).content;
+        $('#meta-links', main).value = (await readFile('src/content/links.json')).content;
+      } catch (err) { $('#meta-status', main).textContent = '读取失败：' + err.message; }
     })();
-
     $('#save-now', main).addEventListener('click', async () => {
       try {
-        const cur = await readPost('src/content/now.md');
-        await writePost('src/content/now.md', $('#meta-now', main).value, cur.sha, 'admin: 更新近况');
-        $('#meta-status', main).textContent = '近况已保存，流水线已触发 ✓';
-      } catch (err) {
-        $('#meta-status', main).textContent = '失败：' + err.message;
-      }
+        const { sha, content } = await readFile('src/content/now.md');
+        const body = $('#meta-now', main).value;
+        const m = body.match(/^---\nupdated:\s*(.+)\n---\n?/);
+        const updated = new Date().toISOString().slice(0, 10);
+        const out = m ? body.replace(/^---\nupdated:\s*.+\n---/, `---\nupdated: ${updated}\n---`) : `---\nupdated: ${updated}\n---\n\n` + body;
+        await writeFile('src/content/now.md', out, sha, 'admin: 更新近况');
+        $('#meta-status', main).textContent = '近况已保存 ✓';
+      } catch (err) { $('#meta-status', main).textContent = '失败：' + err.message; }
     });
     $('#save-links', main).addEventListener('click', async () => {
       try {
-        JSON.parse($('#meta-links', main).value); // 校验 JSON
-        const cur = await readPost('src/content/links.json');
-        await writePost('src/content/links.json', $('#meta-links', main).value, cur.sha, 'admin: 更新友链');
-        $('#meta-status', main).textContent = '友链已保存，流水线已触发 ✓';
+        const v = $('#meta-links', main).value;
+        JSON.parse(v);
+        const { sha } = await readFile('src/content/links.json');
+        await writeFile('src/content/links.json', v, sha, 'admin: 更新友链');
+        $('#meta-status', main).textContent = '友链已保存 ✓';
+      } catch (err) { $('#meta-status', main).textContent = '失败：' + err.message; }
+    });
+  }
+
+  // ━━ KV 站点配置 ━━
+  function renderKV(main) {
+    const rows = kvAll();
+    main.innerHTML = `
+    <h1 class="view-title">站点配置（键值对）</h1>
+    <p class="muted">本地 SQLite KV 存储，保存即时生效于后台与可读取的前台增强模块。</p>
+    <div class="card-surface kv-add-row">
+      <input id="kv-key" placeholder="新键名（如 site.tagline）" />
+      <input id="kv-value" placeholder="值" />
+      <button id="kv-add" class="btn-primary">保存键值</button>
+    </div>
+    <div class="card-surface log-table-wrap">
+      <table class="log-table">
+        <thead><tr><th>键</th><th>值</th><th>更新时间</th><th></th></tr></thead>
+        <tbody>
+          ${rows.map((r) => `
+          <tr data-key="${esc(r.key)}">
+            <td class="mono">${esc(r.key)}</td>
+            <td><input class="kv-edit" value="${esc(String(r.value).slice(0, 120))}" data-key="${esc(r.key)}" /></td>
+            <td class="mono">${esc(r.updated_at)}</td>
+            <td><button class="btn-ghost kv-save" data-key="${esc(r.key)}">存</button></td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
+    $('#kv-add', main).addEventListener('click', async () => {
+      const k = $('#kv-key', main).value.trim();
+      const v = $('#kv-value', main.value);
+      if (!k) return;
+      await kvSet(k, v);
+      await addLog('system', '新增配置', k);
+      renderView();
+    });
+    $$('.kv-save', main).forEach((b) => b.addEventListener('click', async () => {
+      const input = $(`.kv-edit[data-key="${CSS.escape(b.dataset.key)}"]`, main);
+      await kvSet(b.dataset.key, input.value);
+      await addLog('system', '修改配置', b.dataset.key);
+      b.textContent = '✓';
+      setTimeout(() => (b.textContent = '存'), 1200);
+    }));
+  }
+
+  // ━━ 数据备份 ━━
+  function renderBackup(main) {
+    main.innerHTML = `
+    <h1 class="view-title">数据备份</h1>
+    <div class="backup-grid">
+      <div class="card-surface meta-block">
+        <h3>导出 SQLite 备份</h3>
+        <p class="muted">包含管理员账户、本地草稿、操作日志、KV 配置。</p>
+        <button id="db-export" class="btn-primary">下载 .sqlite 文件</button>
+      </div>
+      <div class="card-surface meta-block">
+        <h3>从备份恢复</h3>
+        <p class="muted">选择此前导出的 .sqlite 文件，覆盖本地数据（发布在仓库的内容不受影响）。</p>
+        <label class="btn-ghost import-label">选择文件<input id="db-import" type="file" accept=".sqlite" hidden /></label>
+        <span id="import-db-status" class="muted"></span>
+      </div>
+    </div>`;
+    $('#db-export', main).addEventListener('click', () => {
+      exportDB();
+      addLog('system', '导出数据库备份', '');
+    });
+    $('#db-import', main).addEventListener('change', async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      try {
+        await importDB(f);
+        await addLog('system', '恢复数据库备份', f.name);
+        $('#import-db-status', main).textContent = '恢复成功 ✓';
+        setTimeout(() => location.reload(), 900);
       } catch (err) {
-        $('#meta-status', main).textContent = '失败（JSON 需合法）：' + err.message;
+        $('#import-db-status', main).textContent = '失败：' + err.message;
       }
     });
   }
 
+  // ━━ AI 助手（聊天 + 配置） ━━
   let chatHistory = [];
   function renderAI(main) {
     const cfg = getAIConfig() || {};
@@ -540,7 +819,7 @@ import Base from '../../layouts/Base.astro';
     <div class="ai-two-col">
       <div class="card-surface chat-panel">
         <div id="chat-log" class="chat-log">
-          <div class="chat-msg sys">内置逻辑优先处理：状态 / 文章 / 流水线 / 帮助；其余请求转发给已配置的大模型。</div>
+          <div class="chat-msg sys">内置逻辑优先：状态 / 文章 / 流水线 / 日志 / 访客 / 帮助。其余转发大模型。</div>
         </div>
         <form id="chat-form" class="chat-form">
           <input id="chat-input" placeholder="输入指令或提问…" autocomplete="off" />
@@ -551,9 +830,9 @@ import Base from '../../layouts/Base.astro';
         <h3>大模型设置（OpenAI 兼容）</h3>
         <label>API 地址<input id="ai-base" placeholder="https://api.openai.com/v1" value="${esc(cfg.baseUrl || '')}" /></label>
         <label>API Key<input id="ai-key" type="password" placeholder="sk-…" value="${esc(cfg.apiKey || '')}" autocomplete="off" /></label>
-        <label>模型<input id="ai-model" placeholder="gpt-4o-mini / glm-4-flash / …" value="${esc(cfg.model || '')}" /></label>
+        <label>模型<input id="ai-model" placeholder="glm-4-flash / gpt-4o-mini / …" value="${esc(cfg.model || '')}" /></label>
         <button id="ai-save" class="btn-primary">保存配置</button>
-        <p class="muted small">配置仅存于本浏览器 localStorage，调用时由浏览器直接请求 API。</p>
+        <p class="muted small">仅存本浏览器 localStorage，浏览器直连 API。</p>
       </div>
     </div>`;
 
@@ -564,7 +843,7 @@ import Base from '../../layouts/Base.astro';
       div.textContent = text;
       log.appendChild(div);
       log.scrollTop = log.scrollHeight;
-      chatHistory.push({ role: role === 'user' ? 'user' : 'assistant', content: text });
+      if (role !== 'sys') chatHistory.push({ role: role === 'user' ? 'user' : 'assistant', content: text });
     }
 
     $('#chat-form', main).addEventListener('submit', async (e) => {
@@ -576,24 +855,22 @@ import Base from '../../layouts/Base.astro';
       pushMsg('user', text);
       const kind = builtin.match(text);
       if (kind) {
-        await refreshData();
-        pushMsg('bot', await builtin.run(kind, state));
+        pushMsg('bot', await builtin.run(kind));
       } else {
         try {
-          pushMsg('bot', await callLLM(text, chatHistory));
+          pushMsg('bot', await callLLM(text, '当前站点状态：' + JSON.stringify({ posts: state.posts.length, ci: state.ciStatus }), chatHistory));
         } catch (err) {
-          pushMsg('sys', '大模型调用失败：' + err.message);
+          pushMsg('sys', '调用失败：' + err.message);
         }
       }
     });
 
     $('#ai-save', main).addEventListener('click', () => {
-      const cfg = {
+      localStorage.setItem(LS.ai, JSON.stringify({
         baseUrl: $('#ai-base', main).value.trim(),
         apiKey: $('#ai-key', main).value.trim(),
         model: $('#ai-model', main).value.trim(),
-      };
-      localStorage.setItem(LS.ai, JSON.stringify(cfg));
+      }));
       const btn = $('#ai-save', main);
       btn.textContent = '已保存 ✓';
       setTimeout(() => (btn.textContent = '保存配置'), 1500);
@@ -602,293 +879,195 @@ import Base from '../../layouts/Base.astro';
 
   // ━━━━━━━━━━━ 启动 ━━━━━━━━━━━
   (async function boot() {
-    const pat = localStorage.getItem(LS.pat);
-    if (pat) {
-      try {
-        await login(pat);
-        await refreshData();
-      } catch {
-        localStorage.removeItem(LS.pat);
-      }
+    await initDB();
+    await addLog('system', '后台启动', '');
+    const mode = localStorage.getItem(LS.mode);
+    let ok = false;
+    if (mode === 'pat') ok = await tryRestorePAT();
+    else if (mode === 'account' && hasAdmin()) {
+      state.user = { login: '(账号模式，请登录)' };
     }
+    if (ok) { await afterLogin(); }
     render();
   })();
 </script>
 
 <style is:global>
-  /* ── 后台专属样式（控制台页面，非公共访问面） ── */
-  .admin-shell {
-    padding: 32px 0 64px;
-    min-height: 70vh;
+  /* 复用 V1.1 后台样式基础 + V2.0 新增 */
+  .admin-shell { padding: 32px 0 64px; min-height: 70vh; }
+  .login-box { max-width: 430px; margin: 10vh auto 0; padding: 36px 32px; }
+  .login-title { margin: 0 0 6px; font-size: 22px; letter-spacing: 0.04em; }
+  .login-tabs { display: flex; gap: 6px; margin: 10px 0 14px; }
+  .login-tab {
+    flex: 1; padding: 8px 0; border-radius: var(--radius-md);
+    border: 1px solid var(--border); background: transparent; color: var(--muted);
+    font-size: 13.5px; cursor: pointer;
   }
-
-  .login-box {
-    max-width: 420px;
-    margin: 10vh auto 0;
-    padding: 36px 32px;
-  }
-  .login-title {
-    margin: 0 0 6px;
-    font-size: 22px;
-    letter-spacing: 0.04em;
-  }
-  .login-box form {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    margin: 18px 0 8px;
-  }
+  .login-tab.active { background: var(--accent-weak); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .login-box form { display: flex; flex-direction: column; gap: 12px; }
   .login-box input {
-    padding: 11px 14px;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--fg);
-    font-family: var(--font-mono);
-    font-size: 13.5px;
+    padding: 11px 14px; border-radius: var(--radius-md); border: 1px solid var(--border);
+    background: var(--bg); color: var(--fg); font-size: 13.5px;
   }
-  .login-error {
-    color: #ef4444;
-    font-size: 13px;
-    min-height: 1em;
-    margin: 0;
-  }
-  .login-hint {
-    font-size: 12px;
-    line-height: 1.6;
-    margin: 6px 0 0;
-  }
+  .login-error { color: #ef4444; font-size: 13px; min-height: 1em; margin: 0; }
+  .login-hint { font-size: 12px; line-height: 1.6; margin: 0; }
 
   .btn-primary {
-    padding: 10px 20px;
-    border-radius: var(--radius-md);
-    border: 0;
-    background: var(--grad-brand);
-    color: #fff;
-    font-size: 14px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: opacity 0.15s, transform 0.15s;
+    padding: 10px 20px; border-radius: var(--radius-md); border: 0;
+    background: var(--grad-brand); color: #fff; font-size: 14px; font-weight: 600;
+    cursor: pointer; transition: opacity 0.15s, transform 0.15s;
   }
   .btn-primary:hover { opacity: 0.92; transform: translateY(-1px); }
   .btn-primary:disabled { opacity: 0.5; cursor: wait; }
   .btn-ghost {
-    padding: 8px 16px;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border);
-    background: transparent;
-    color: var(--fg);
-    font-size: 13.5px;
-    cursor: pointer;
+    padding: 8px 16px; border-radius: var(--radius-md); border: 1px solid var(--border);
+    background: transparent; color: var(--fg); font-size: 13.5px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 6px;
   }
   .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
   .btn-danger {
-    padding: 8px 16px;
-    border-radius: var(--radius-md);
+    padding: 8px 16px; border-radius: var(--radius-md);
     border: 1px solid color-mix(in srgb, #ef4444 45%, var(--border));
-    background: transparent;
-    color: #ef4444;
-    font-size: 13.5px;
-    cursor: pointer;
+    background: transparent; color: #ef4444; font-size: 13.5px; cursor: pointer;
   }
 
-  .admin-layout {
-    display: grid;
-    grid-template-columns: 220px 1fr;
-    gap: 20px;
-    align-items: start;
-  }
+  .admin-layout { display: grid; grid-template-columns: 220px 1fr; gap: 20px; align-items: start; }
   .admin-side {
-    padding: 20px 16px;
-    position: sticky;
-    top: 88px;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
+    padding: 20px 16px; position: sticky; top: 88px;
+    display: flex; flex-direction: column; gap: 14px; max-height: calc(100vh - 120px); overflow-y: auto;
   }
-  .admin-brand {
-    font-weight: 700;
-    font-size: 15px;
-    letter-spacing: 0.04em;
-  }
-  .admin-nav {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
+  .admin-brand { font-weight: 700; font-size: 15px; letter-spacing: 0.04em; }
+  .admin-nav { display: flex; flex-direction: column; gap: 4px; }
   .admin-nav-btn {
-    text-align: left;
-    padding: 9px 14px;
-    border-radius: var(--radius-md);
-    border: 0;
-    background: transparent;
-    color: var(--muted);
-    font-size: 14px;
-    cursor: pointer;
+    text-align: left; padding: 9px 14px; border-radius: var(--radius-md);
+    border: 0; background: transparent; color: var(--muted); font-size: 14px; cursor: pointer;
     transition: background 0.15s, color 0.15s;
   }
   .admin-nav-btn:hover { background: var(--tag-bg); color: var(--fg); }
-  .admin-nav-btn.active {
-    background: var(--accent-weak);
-    color: var(--fg);
-    font-weight: 600;
-  }
-  .admin-side-foot {
-    margin-top: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    border-top: 1px solid var(--border);
-    padding-top: 12px;
-  }
+  .admin-nav-btn.active { background: var(--accent-weak); color: var(--fg); font-weight: 600; }
+  .admin-side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--border); padding-top: 12px; }
 
-  .view-title {
-    margin: 0 0 18px;
-    font-size: 24px;
-  }
-  .view-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 18px;
-  }
-  .view-head .view-title { margin: 0; }
+  .view-title { margin: 0 0 18px; font-size: 24px; }
+  .view-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; gap: 12px; flex-wrap: wrap; }
+  .write-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
-  .stat-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    gap: 14px;
-    margin-bottom: 18px;
-  }
-  .stat-card {
-    padding: 20px 22px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .stat-num {
-    font-size: 22px;
-    font-weight: 700;
-    font-family: var(--font-mono);
-  }
-  .dash-commit { padding: 18px 22px; margin-bottom: 18px; }
-  .dash-commit h3, .meta-block h3, .ai-config h3 { margin: 0 0 10px; font-size: 15px; }
-  .quick-actions { display: flex; gap: 12px; padding: 4px 0 8px; }
-  .card-surface:has(.quick-actions) { padding: 18px 22px; }
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 18px; }
+  .stat-card { padding: 20px 22px; display: flex; flex-direction: column; gap: 4px; }
+  .stat-num { font-size: 22px; font-weight: 700; font-family: var(--font-mono); }
+  .dash-block { padding: 18px 22px; }
+  .dash-block h3, .meta-block h3, .ai-config h3 { margin: 0 0 10px; font-size: 15px; }
 
-  .post-editor {
-    padding: 20px 22px;
-    margin-bottom: 18px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+  /* 写作模块 */
+  .write-meta { padding: 16px 18px; display: grid; gap: 10px; margin-bottom: 12px; }
+  .write-meta input {
+    padding: 10px 14px; border-radius: var(--radius-md); border: 1px solid var(--border);
+    background: var(--bg); color: var(--fg); font-size: 14px; width: 100%;
   }
-  .post-editor input, .post-editor textarea,
-  .meta-block textarea {
-    padding: 10px 14px;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--fg);
-    font-size: 14px;
-    font-family: var(--font-sans);
-    width: 100%;
+  .editor-toolbar {
+    padding: 8px 12px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
+    border-bottom-left-radius: 0; border-bottom-right-radius: 0; margin-bottom: 0;
   }
-  .post-editor textarea, .meta-block textarea { font-family: var(--font-mono); font-size: 13px; line-height: 1.7; }
-  .editor-actions { display: flex; gap: 10px; align-items: center; margin-top: 4px; }
+  .editor-toolbar button {
+    min-width: 32px; height: 30px; border-radius: 8px; border: 0;
+    background: transparent; color: var(--muted); cursor: pointer; font-size: 13px;
+  }
+  .editor-toolbar button:hover { background: var(--tag-bg); color: var(--fg); }
+  .tb-sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
+  .tb-status { margin-left: auto; font-size: 12px; }
+  .split-editor {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 0;
+    border: 1px solid var(--border); border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    overflow: hidden; background: var(--card);
+  }
+  #w-body {
+    border: 0; resize: vertical; min-height: 480px; padding: 18px 20px;
+    background: var(--bg); color: var(--fg); font-family: var(--font-mono);
+    font-size: 13px; line-height: 1.75; outline: none;
+  }
+  .preview-pane { padding: 18px 24px; overflow-y: auto; max-height: 640px; border-left: 1px solid var(--border); }
+  .write-status { margin: 10px 0 0; font-size: 13px; min-height: 1.2em; }
 
-  .post-list-admin {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
+  .post-list-admin { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
   .post-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 14px 18px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px;
   }
   .post-row:hover { transform: none; }
   .post-name { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .post-actions { display: flex; gap: 8px; flex-shrink: 0; }
 
-  .meta-block { padding: 20px 22px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; }
-  .meta-status { margin-top: 6px; }
+  .import-panel { padding: 18px 22px; margin-bottom: 18px; }
+  .import-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  .import-list li { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; }
+  .import-label { cursor: pointer; }
 
-  .ai-two-col {
-    display: grid;
-    grid-template-columns: 1fr 340px;
-    gap: 18px;
-    align-items: start;
+  .log-filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .log-filters input, .log-filters select {
+    padding: 8px 12px; border-radius: var(--radius-md); border: 1px solid var(--border);
+    background: var(--bg); color: var(--fg); font-size: 13px;
   }
+  .log-table-wrap { padding: 6px 10px; overflow-x: auto; }
+  .log-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .log-table th { text-align: left; color: var(--muted); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  .log-table td { padding: 7px 10px; border-bottom: 0.5px solid color-mix(in srgb, var(--border) 55%, transparent); vertical-align: top; }
+  .lv { font-size: 11px; padding: 1px 8px; border-radius: 999px; }
+  .lv-info { background: var(--accent-weak); color: var(--accent); }
+  .lv-warn { background: rgba(217, 119, 6, 0.12); color: #d97706; }
+  .lv-error { background: rgba(239, 68, 68, 0.12); color: #ef4444; }
+  .ai-log-result { padding: 18px 22px; margin-top: 14px; white-space: pre-wrap; font-size: 13.5px; line-height: 1.7; }
+
+  .meta-block { padding: 20px 22px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .meta-block textarea {
+    padding: 10px 14px; border-radius: var(--radius-md); border: 1px solid var(--border);
+    background: var(--bg); color: var(--fg); font-family: var(--font-mono); font-size: 13px; line-height: 1.7;
+  }
+  .meta-status { margin-top: 6px; min-height: 1.2em; }
+
+  .kv-add-row { padding: 16px 18px; display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+  .kv-add-row input {
+    flex: 1; min-width: 180px; padding: 9px 12px; border-radius: var(--radius-md);
+    border: 1px solid var(--border); background: var(--bg); color: var(--fg); font-size: 13px;
+  }
+  .kv-edit {
+    width: 100%; min-width: 200px; padding: 5px 8px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--bg); color: var(--fg); font-family: var(--font-mono); font-size: 12px;
+  }
+
+  .backup-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+
+  .ai-two-col { display: grid; grid-template-columns: 1fr 340px; gap: 18px; align-items: start; }
   .chat-panel { padding: 18px; display: flex; flex-direction: column; gap: 12px; }
-  .chat-log {
-    height: 380px;
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    padding: 6px 4px;
-  }
+  .chat-log { height: 400px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 6px 4px; }
   .chat-msg {
-    max-width: 86%;
-    padding: 10px 14px;
-    border-radius: var(--radius-md);
-    font-size: 13.5px;
-    line-height: 1.65;
-    white-space: pre-wrap;
-    word-break: break-word;
+    max-width: 86%; padding: 10px 14px; border-radius: var(--radius-md);
+    font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; word-break: break-word;
   }
   .chat-msg.user {
-    align-self: flex-end;
-    background: var(--grad-brand);
-    color: #fff;
+    align-self: flex-end; background: var(--grad-brand); color: #fff;
     border-radius: var(--radius-md) var(--radius-md) 4px var(--radius-md);
   }
   .chat-msg.bot, .chat-msg.sys {
-    align-self: flex-start;
-    background: var(--tag-bg);
-    color: var(--fg);
+    align-self: flex-start; background: var(--tag-bg); color: var(--fg);
     border-radius: var(--radius-md) var(--radius-md) var(--radius-md) 4px;
   }
   .chat-msg.sys { color: var(--muted); font-size: 12.5px; }
   .chat-form { display: flex; gap: 10px; }
   .chat-form input {
-    flex: 1;
-    padding: 10px 14px;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--fg);
-    font-size: 13.5px;
+    flex: 1; padding: 10px 14px; border-radius: var(--radius-md); border: 1px solid var(--border);
+    background: var(--bg); color: var(--fg); font-size: 13.5px;
   }
   .ai-config { padding: 20px 22px; display: flex; flex-direction: column; gap: 10px; }
-  .ai-config label {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    font-size: 12.5px;
-    color: var(--muted);
-  }
+  .ai-config label { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--muted); }
   .ai-config input {
-    padding: 9px 12px;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border);
-    background: var(--bg);
-    color: var(--fg);
-    font-family: var(--font-mono);
-    font-size: 12.5px;
+    padding: 9px 12px; border-radius: var(--radius-md); border: 1px solid var(--border);
+    background: var(--bg); color: var(--fg); font-family: var(--font-mono); font-size: 12.5px;
   }
   .small { font-size: 12px; }
 
   @media (max-width: 900px) {
     .admin-layout { grid-template-columns: 1fr; }
-    .admin-side { position: static; }
+    .admin-side { position: static; max-height: none; }
     .ai-two-col { grid-template-columns: 1fr; }
-    .chat-log { height: 300px; }
+    .split-editor { grid-template-columns: 1fr; }
+    .preview-pane { display: none; }
   }
 </style>

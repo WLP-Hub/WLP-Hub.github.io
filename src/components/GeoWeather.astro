@@ -1,0 +1,93 @@
+---
+// IP 地理位置 + 天气：ipapi.co 定位（缓存 24h）→ open-meteo 免费无密钥天气（缓存 30min）
+// 两级降级：失败均不阻塞页面，显示占位/隐藏
+---
+
+<div class="geo-weather" id="geo-weather">
+  <span class="gw-item" id="gw-place">定位中…</span>
+  <span class="gw-sep" aria-hidden="true">·</span>
+  <span class="gw-item" id="gw-weather"><span class="gw-loading" aria-label="加载中">…</span></span>
+</div>
+
+<style>
+  .geo-weather {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .gw-sep { opacity: 0.5; }
+  .gw-loading {
+    display: inline-block;
+    width: 13px;
+    text-align: center;
+    animation: gw-pulse 1.2s ease-in-out infinite;
+  }
+  @keyframes gw-pulse { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }
+</style>
+
+<script>
+  (function () {
+    var LS_GEO = 'aura_geo_cache';
+    var LS_WX = 'aura_wx_cache';
+    var WMO = {
+      0: ['晴', '☀️'], 1: ['基本晴', '🌤️'], 2: ['多云', '⛅'], 3: ['阴', '☁️'],
+      45: ['雾', '🌫️'], 48: ['雾凇', '🌫️'], 51: ['小毛雨', '🌦️'], 53: ['毛雨', '🌦️'],
+      55: ['大毛雨', '🌦️'], 61: ['小雨', '🌦️'], 63: ['中雨', '🌧️'], 65: ['大雨', '🌧️'],
+      66: ['冻雨', '🌧️'], 67: ['冻雨', '🌧️'], 71: ['小雪', '🌨️'], 73: ['中雪', '❄️'],
+      75: ['大雪', '❄️'], 77: ['雪粒', '🌨️'], 80: ['阵雨', '🌦️'], 81: ['强阵雨', '🌧️'],
+      82: ['暴雨', '⛈️'], 85: ['阵雪', '🌨️'], 86: ['阵雪', '❄️'], 95: ['雷雨', '⛈️'],
+      96: ['雷雨伴冰雹', '⛈️'], 99: ['雷雨伴冰雹', '⛈️'],
+    };
+    function readLS(k) {
+      try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; }
+    }
+    function writeLS(k, v) {
+      try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {}
+    }
+    function renderWeather(place, wx) {
+      var p = document.getElementById('gw-place');
+      var w = document.getElementById('gw-weather');
+      if (place) p.textContent = place;
+      if (wx) {
+        var code = WMO[wx.code] || ['—', '🌡️'];
+        w.textContent = code[1] + ' ' + code[0] + ' ' + Math.round(wx.temp) + '°C';
+      }
+    }
+    var geo = readLS(LS_GEO);
+    var fresh = geo && Date.now() - geo.t < 864e5;
+    if (geo && fresh) {
+      renderWeather(geo.place, readLS(LS_WX) && Date.now() - readLS(LS_WX).t < 18e5 ? readLS(LS_WX).wx : null);
+      if (fresh) maybeFetchWeather(geo);
+    } else {
+      fetch('https://ipapi.co/json/')
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          var place = [d.city, d.region, d.country_name].filter(Boolean).slice(0, 2).join(' · ');
+          geo = { t: Date.now(), place: place || '未知位置', lat: d.latitude, lon: d.longitude };
+          writeLS(LS_GEO, geo);
+          renderWeather(place, null);
+          maybeFetchWeather(geo);
+        })
+        .catch(function () {
+          document.getElementById('gw-place').textContent = '';
+        });
+    }
+    function maybeFetchWeather(geo) {
+      var cached = readLS(LS_WX);
+      if (cached && Date.now() - cached.t < 18e5) return;
+      if (geo.lat == null) return;
+      fetch('https://api.open-meteo.com/v1/forecast?latitude=' + geo.lat + '&longitude=' + geo.lon + '&current=temperature_2m,weather_code')
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          var wx = { code: d.current.weather_code, temp: d.current.temperature_2m };
+          writeLS(LS_WX, { t: Date.now(), wx: wx });
+          renderWeather(null, wx);
+        })
+        .catch(function () {
+          document.getElementById('gw-weather').textContent = '—';
+        });
+    }
+  })();
+</script>

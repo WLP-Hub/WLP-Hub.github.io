@@ -5,6 +5,7 @@ import Hero from '../components/Hero.astro';
 import Section from '../components/Section.astro';
 import ProjectCard from '../components/ProjectCard.astro';
 import PostItem from '../components/PostItem.astro';
+import GeoWeather from '../components/GeoWeather.astro';
 import { SITE } from '../config';
 
 const featuredProjects = (await getCollection('projects'))
@@ -21,6 +22,7 @@ const now = (await getCollection('now'))[0];
 
 <Base title={SITE.title}>
   <Hero />
+  <div class="geo-line"><GeoWeather /></div>
 
   <Section title="精选项目" link="/projects/" linkLabel="全部项目">
     <div class="bento-grid">
@@ -52,6 +54,11 @@ const now = (await getCollection('now'))[0];
 </Base>
 
 <style>
+  .geo-line {
+    display: flex;
+    justify-content: center;
+    margin: -28px 0 8px;
+  }
   .now-teaser {
     margin: 0;
     padding: 16px 20px;

@@ -1,0 +1,74 @@
+---
+// 访客访问日志采集器：客户端采集 → localStorage 缓冲 → 管理员打开后台时经 PAT 上报仓库 _analytics/
+// 采集字段（网络层客户端可见 + 公共 API）：
+//   time / path / referrer / UA / language / screen / timezone / connection type / IP→地理
+// 隐私：IP 不直接存储，仅存城市级地理摘要；页面加载即视为匿名统计，页脚有说明
+---
+
+<script>
+  (function () {
+    var LS_QUEUE = 'aura_visit_queue';
+    var LS_SENT = 'aura_visit_sent_day';
+    var MAX_QUEUE = 200;
+
+    function readQueue() {
+      try { return JSON.parse(localStorage.getItem(LS_QUEUE) || '[]'); } catch (e) { return []; }
+    }
+    function writeQueue(q) {
+      try { localStorage.setItem(LS_QUEUE, JSON.stringify(q.slice(-MAX_QUEUE))); } catch (e) {}
+    }
+
+    function baseEvent() {
+      var nav = navigator;
+      var conn = nav.connection || nav.mozConnection || nav.webkitConnection || {};
+      return {
+        t: new Date().toISOString(),
+        path: location.pathname,
+        ref: document.referrer || '(direct)',
+        ua: nav.userAgent,
+        lang: nav.language,
+        screen: screen.width + 'x' + screen.height,
+        tz: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+        net: conn.effectiveType || '',
+        geo: null,
+      };
+    }
+
+    function collect() {
+      var queue = readQueue();
+      var evt = baseEvent();
+      queue.push(evt);
+      writeQueue(queue);
+      // 复用 GeoWeather 的 24h 地理缓存，有则附加城市级摘要
+      try {
+        var geo = JSON.parse(localStorage.getItem('aura_geo_cache') || 'null');
+        if (geo && geo.place) evt.geo = geo.place;
+        writeQueue(readQueue());
+      } catch (e) {}
+      // 每天首个 PV 时标记待上报
+      var today = new Date().toISOString().slice(0, 10);
+      if (localStorage.getItem(LS_SENT) !== today) {
+        localStorage.setItem(LS_SENT, today);
+      }
+    }
+
+    if (document.visibilityState === 'visible') collect();
+    else document.addEventListener('visibilitychange', function onVis() {
+      if (document.visibilityState === 'visible') {
+        document.removeEventListener('visibilitychange', onVis);
+        collect();
+      }
+    });
+
+    // 暴露给后台：管理员登录后调用上报
+    window.__auraVisitQueue = {
+      read: readQueue,
+      clear: function () { localStorage.removeItem(LS_QUEUE); },
+      drain: function () {
+        var q = readQueue();
+        localStorage.removeItem(LS_QUEUE);
+        return q;
+      },
+    };
+  })();
+</script>
