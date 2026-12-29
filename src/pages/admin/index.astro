@@ -117,14 +117,45 @@ import Base from '../../layouts/Base.astro';
   const postPath = (name: string) => 'src/content/blog/' + name;
   const postURL = (name: string) => '/blog/' + name.replace(/\.(md|markdown|txt)$/i, '') + '/';
 
+  /** 将 GitHub PAT 登录异常转换为清晰的中文排查提示 */
+  function formatPATError(err: any): string {
+    const status = err?.status;
+    const rawMsg = String(err?.message || err || '');
+    if (status === 401) {
+      return 'PAT 无效、已过期或已被撤销（HTTP 401），请重新生成 Fine-grained PAT';
+    }
+    if (status === 403) {
+      return 'PAT 权限不足或触发速率限制（HTTP 403），请确认已授权该仓库并开启 Contents: Read and write';
+    }
+    if (status === 404) {
+      return '无法访问目标仓库（HTTP 404），请确认 PAT 已勾选 WLP-Hub/WLP-Hub.github.io';
+    }
+    if (/ERR_CERTIFICATE_TRANSPARENCY_REQUIRED/i.test(rawMsg)) {
+      return '浏览器拦截了 api.github.com 的证书透明度校验（CT），请升级 Chrome/Edge 或更新 chrome://components 中的 PKI Metadata';
+    }
+    if (/Failed to fetch|NetworkError|Load failed|fetch failed/i.test(rawMsg)) {
+      return '无法连接 api.github.com（Failed to fetch）：可能是网络/代理拦截，或浏览器证书校验失败（如 CT 过期），可按 F12 查看 Network/Console 详情';
+    }
+    return rawMsg || '未知错误';
+  }
+
   async function loginPAT(pat: string) {
-    const octo = new Octokit({ auth: pat });
-    const { data: user } = await octo.users.getAuthenticated();
-    await octo.repos.get({ ...REPO });
-    state.octo = octo; state.user = user; state.mode = 'pat';
-    localStorage.setItem(LS.pat, pat);
-    localStorage.setItem(LS.mode, 'pat');
-    return user;
+    const token = String(pat ?? '').trim();
+    if (!token) {
+      throw new Error('请输入 GitHub PAT（Fine-grained token 需授权目标仓库并开启 Contents 读写）');
+    }
+    try {
+      const octo = new Octokit({ auth: token });
+      const { data: user } = await octo.users.getAuthenticated();
+      // repos.get 仅接受 owner/repo，不透传多余的 branch 字段
+      await octo.repos.get({ owner: REPO.owner, repo: REPO.repo });
+      state.octo = octo; state.user = user; state.mode = 'pat';
+      localStorage.setItem(LS.pat, token);
+      localStorage.setItem(LS.mode, 'pat');
+      return user;
+    } catch (err: any) {
+      throw new Error(formatPATError(err));
+    }
   }
 
   async function tryRestorePAT() {
