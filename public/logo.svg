@@ -1,25 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 64">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
   <defs>
-    <linearGradient id="aura-bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#141422"/>
-      <stop offset="1" stop-color="#090910"/>
+    <linearGradient id="an-mark-arc" x1="15" y1="60" x2="82" y2="25" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#816CF8" />
+      <stop offset="52%" stop-color="#7680F9" />
+      <stop offset="100%" stop-color="#48B5F9" />
     </linearGradient>
-    <linearGradient id="aura" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#818cf8"/>
-      <stop offset="0.52" stop-color="#a78bfa"/>
-      <stop offset="1" stop-color="#22d3ee"/>
+    <linearGradient id="an-mark-dash" x1="6" y1="50" x2="94" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#816CF8" />
+      <stop offset="100%" stop-color="#48B5F9" />
     </linearGradient>
-    <radialGradient id="aura-glow" cx="50%" cy="50%" r="50%">
-      <stop offset="0" stop-color="#67e8f9" stop-opacity="0.9"/>
-      <stop offset="1" stop-color="#06b6d4" stop-opacity="0"/>
+    <radialGradient id="an-mark-halo" cx="50" cy="50" r="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10D6F2" stop-opacity="0.82" />
+      <stop offset="52%" stop-color="#10D6F2" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#10D6F2" stop-opacity="0" />
     </radialGradient>
   </defs>
-  <rect width="320" height="64" rx="16" fill="url(#aura-bg)"/>
-  <rect x="0.75" y="0.75" width="318.5" height="62.5" rx="15.25" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1.5"/>
-  <circle cx="40" cy="32" r="19" fill="none" stroke="url(#aura)" stroke-opacity="0.22" stroke-width="1.5" stroke-dasharray="5 5"/>
-  <circle cx="40" cy="32" r="15.5" fill="none" stroke="url(#aura)" stroke-width="3.8" stroke-linecap="round" stroke-dasharray="72 26" transform="rotate(-55 40 32)"/>
-  <circle cx="40" cy="32" r="10" fill="url(#aura-glow)"/>
-  <circle cx="40" cy="32" r="4.5" fill="#e0f2fe"/>
-  <circle cx="54.5" cy="25" r="2.2" fill="#22d3ee"/>
-  <text x="72" y="40" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="24" font-weight="700" fill="url(#aura)" letter-spacing="2.2">AURA NODE</text>
+  <circle cx="50" cy="50" r="44" stroke="url(#an-mark-dash)" stroke-width="2" stroke-dasharray="7.2 6.6" stroke-linecap="round" opacity="0.45" />
+  <circle cx="50" cy="50" r="28" fill="url(#an-mark-halo)" opacity="0.52" />
+  <path d="M 18.76 41.04 A 32.5 32.5 0 1 0 67.22 22.44" stroke="url(#an-mark-arc)" stroke-width="8.4" stroke-linecap="round" />
+  <circle cx="78.7" cy="34.74" r="4.6" fill="#7C6AF6" />
+  <circle cx="50" cy="50" r="11.2" fill="#10D6F2" />
 </svg>
