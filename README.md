@@ -1,21 +1,26 @@
 # AURA NODE · 光环节点
 
-> wlp sre 的个人门户：博客、项目与近况。全端响应式静态站 + 无服务器管理后台 + 零依赖本地运维服务。
+> wlp sre 的个人门户：博客、项目、SRE 工具箱与近况。全端响应式静态站 + 无服务器管理后台 + 零依赖本地运维服务。**当前版本：V2.5**
 
-## 技术栈
+## 核心特性（V2.5）
 
 - [Astro 7](https://astro.build) · 原生组件化 · 公共页面零框架运行时 JS（含少量原生脚本与第三方统计）
-- Content Collections + Zod：构建期数据校验，脏数据无法上线
-- 三段式流水线：`check`（真实类型检查，失败即阻断）→ `build` → `deploy-pages`
-- 管理后台 `/admin` V2.1：11 个模块、全端响应式、草稿箱、AI 运维助手、免格式 Markdown 导入
-- **本地服务 `server.mjs`**（零第三方依赖）：静态托管 + 标准格式访问日志 + 详细运行日志 + 内容/日志 API
-- 标准访问日志字段：`ip, user, time, method, url, protocol, status, bytes, referer, ua`，按日写入 `logs/`（不入库）
+- **统一线性 SVG 图标系统**（`Icon.astro`）：33 个 24×24 圆角线性图标，全面替换零散字符与系统 Emoji，重绘光环双层渐变 `favicon.svg` / `logo.svg`
+- **深浅色三态主题切换**：`Auto / Light / Dark` 手动切换 + `<head>` 内联防闪烁脚本 + `localStorage` 记忆
+- **全站 `Ctrl+K` / `⌘+K` 命令面板**：构建期序列化页面、文章、项目、标签与工具箱入口，零网络请求秒级检索跳转
+- **首页 Bento 个人仪表盘**：文章数、项目数、标签数、距最近更新天数一眼总览
+- **增强阅读体验**：代码块语言角标 + 一键复制（含降级兜底）、项目站内详情页 `/projects/[...slug]/`、博客上一篇/下一篇卡片与标签相关推荐
+- **SRE 运维工具箱 `/tools/`**：纯前端零数据上传，内置 CIDR 子网计算器（兼容 `/31`、`/32`）、Cron 5 段表达式解析器、JSON 格式化/压缩/校验、UTF-8 安全 Base64 编解码
+- **Content Collections + Zod**：构建期数据校验，全站统一过滤草稿与未来定时文章
+- **三段式流水线**：`check`（真实类型检查，失败即阻断）→ `build` → `deploy-pages`
+- **管理后台 `/admin`**：11 个模块、全端响应式、草稿箱、AI 运维助手、免格式 Markdown 导入
+- **本地服务 `server.mjs`**（零第三方依赖）：静态托管 + 标准 10 字段访问日志 + 详细运行日志 + 内容/日志 API
 
 ## 快速开始
 
 ```bash
 npm ci
-npm run check    # 类型 + 模板检查
+npm run check    # 类型 + 模板检查（需 Node.js >= 22.23.4）
 npm run build    # 生成 dist/
 npm run serve    # 启动服务：http://127.0.0.1:4321（后台 /admin/）
 ```
