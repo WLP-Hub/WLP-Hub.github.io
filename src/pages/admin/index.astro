@@ -7,6 +7,9 @@ import Base from '../../layouts/Base.astro';
 
 <Base title="管理后台" description="AURA NODE 管理后台">
   <div id="admin-root" class="admin-shell">
+    <div class="admin-boot-placeholder" id="admin-boot-placeholder">
+      <p class="mono muted small">正在初始化管理后台…</p>
+    </div>
     <noscript>管理后台需要启用 JavaScript。</noscript>
   </div>
 </Base>
@@ -426,8 +429,8 @@ import Base from '../../layouts/Base.astro';
       <h1 class="login-title">AURA NODE <span class="grad-text">控制台</span></h1>
       <p class="muted small">${state.localServer ? '本地服务已连接 · 可直接写入文章并即时重建' : '静态托管模式 · 内容发布需绑定 GitHub PAT'}</p>
       <div class="login-tabs" role="tablist">
-        <button class="login-tab ${mode === 'account' ? 'active' : ''}" data-mode="account" role="tab">管理员账户</button>
-        <button class="login-tab ${mode === 'pat' ? 'active' : ''}" data-mode="pat" role="tab">GitHub PAT</button>
+        <button type="button" class="login-tab ${mode === 'account' ? 'active' : ''}" data-mode="account" role="tab">管理员账户</button>
+        <button type="button" class="login-tab ${mode === 'pat' ? 'active' : ''}" data-mode="pat" role="tab">GitHub PAT</button>
       </div>
       <form id="login-form" data-mode="${mode}">
         <div id="account-fields" ${mode === 'pat' ? 'hidden' : ''}>
@@ -1386,14 +1389,33 @@ import Base from '../../layouts/Base.astro';
     });
   }
 
-  // ━━━━━━━━━━━ 启动 ━━━━━━━━━━━
+  // ━━━━━━━━━━━ 启动（先渲染后恢复，彻底杜绝白屏死锁） ━━━━━━━━━━━
+  function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const timer = window.setTimeout(() => reject(new Error(label + ' 超时')), ms);
+      promise.then(
+        (v) => { window.clearTimeout(timer); resolve(v); },
+        (e) => { window.clearTimeout(timer); reject(e); }
+      );
+    });
+  }
+
   (async function boot() {
-    await initDB();
-    await addLog('system', '后台启动', '');
+    let dbErr = '';
+    try {
+      await initDB();
+      await addLog('system', '后台启动', '');
+    } catch (err: any) {
+      dbErr = err?.message || String(err);
+      console.error('[admin] initDB 失败:', err);
+    }
+
+    // 探测本地服务（失败或超时立即降级为静态模式）
     try {
       const ctrl = new AbortController();
-      setTimeout(() => ctrl.abort(), 1500);
+      const t = setTimeout(() => ctrl.abort(), 1500);
       const res = await fetch('/api/health', { signal: ctrl.signal });
+      clearTimeout(t);
       if (res.ok) {
         const info = await res.json();
         if (info && info.service === 'aura-node-server' && info.mode !== 'static') {
@@ -1401,16 +1423,33 @@ import Base from '../../layouts/Base.astro';
         }
       }
     } catch { state.localServer = false; }
-    const mode = localStorage.getItem(LS.mode);
-    let ok = false;
-    if (mode === 'pat') ok = await tryRestorePAT();
-    if (ok) await afterLogin();
+
+    // 立即渲染登录界面，不再让慢网络/证书失败的 PAT 自动恢复阻塞首屏
     render();
+    if (dbErr) {
+      const errEl = $('#login-error');
+      if (errEl) errEl.textContent = '本地数据库初始化异常（' + dbErr + '），可尝试刷新或切换无痕窗口，PAT 模式仍可尝试登录。';
+    }
+
+    // 若上次为 PAT 登录，后台带超时静默恢复；失败直接留在登录页并提示
+    const mode = localStorage.getItem(LS.mode);
+    if (mode === 'pat' && localStorage.getItem(LS.pat)) {
+      try {
+        const ok = await withTimeout(tryRestorePAT(), 5000, 'PAT 自动恢复');
+        if (ok) {
+          await afterLogin();
+          render();
+        }
+      } catch {
+        // 静默回退到已渲染的登录页，避免白屏
+      }
+    }
   })();
 </script>
 
 <style is:global>
   .admin-shell { padding: 28px 0 64px; min-height: 70dvh; }
+  .admin-boot-placeholder { max-width: 460px; margin: 14dvh auto 0; text-align: center; padding: 24px; }
   .login-box { max-width: 460px; margin: 8dvh auto 0; padding: 32px 28px; }
   .login-title { margin: 0 0 6px; font-size: 22px; letter-spacing: 0.04em; }
   .login-tabs { display: flex; gap: 6px; margin: 14px 0; }
