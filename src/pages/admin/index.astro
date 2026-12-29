@@ -1191,19 +1191,22 @@ import Base from '../../layouts/Base.astro';
 
   // ━━ 资料编辑 ━━
   function renderMeta(main: any) {
+    const canWrite = Boolean(state.localServer || state.octo);
     main.innerHTML = `
     <h1 class="view-title">资料编辑</h1>
+    ${canWrite ? '' : '<p class="muted small">当前为静态托管只读模式：编辑与保存近况/友链需绑定 GitHub PAT 或启动本地服务。</p>'}
     <div class="card-surface meta-block">
       <h3>近况 now.md</h3>
-      <textarea id="meta-now" rows="6" aria-label="近况内容"></textarea>
-      <button id="save-now" class="btn-primary">保存近况</button>
+      <textarea id="meta-now" rows="6" aria-label="近况内容" ${canWrite ? '' : 'disabled placeholder="需绑定 GitHub PAT 或本地服务后读取并编辑"'}></textarea>
+      <button id="save-now" class="btn-primary" ${canWrite ? '' : 'disabled title="需绑定 PAT 或本地服务"'}>保存近况</button>
     </div>
     <div class="card-surface meta-block">
       <h3>友链 links.json</h3>
-      <textarea id="meta-links" rows="8" class="mono" aria-label="友链 JSON"></textarea>
-      <button id="save-links" class="btn-primary">保存友链</button>
+      <textarea id="meta-links" rows="8" class="mono" aria-label="友链 JSON" ${canWrite ? '' : 'disabled placeholder="需绑定 GitHub PAT 或本地服务后读取并编辑"'}></textarea>
+      <button id="save-links" class="btn-primary" ${canWrite ? '' : 'disabled title="需绑定 PAT 或本地服务"'}>保存友链</button>
     </div>
     <p class="meta-status muted" id="meta-status"></p>`;
+    if (!canWrite) return;
     (async () => {
       try {
         if (state.localServer) {
@@ -1216,6 +1219,7 @@ import Base from '../../layouts/Base.astro';
       } catch (err: any) { $('#meta-status', main).textContent = '读取失败：' + err.message; }
     })();
     $('#save-now', main).addEventListener('click', async () => {
+      if (!canWrite) { toast('保存近况需绑定 PAT 或启动本地服务', 'warn'); return; }
       try {
         await recordOp('content', '更新近况', async () => {
           const updated = new Date().toISOString().slice(0, 10);
@@ -1234,6 +1238,7 @@ import Base from '../../layouts/Base.astro';
       } catch (err: any) { $('#meta-status', main).textContent = '失败：' + err.message; toast('保存失败：' + err.message, 'error'); }
     });
     $('#save-links', main).addEventListener('click', async () => {
+      if (!canWrite) { toast('保存友链需绑定 PAT 或启动本地服务', 'warn'); return; }
       try {
         await recordOp('content', '更新友链', async () => {
           const v = $('#meta-links', main).value;
