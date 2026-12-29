@@ -113,6 +113,83 @@ hr {
   border-radius: 4px;
 }
 
+/* 无障碍：键盘跳转主内容 */
+.skip-link {
+  position: fixed;
+  top: -80px;
+  left: 16px;
+  z-index: 200;
+  padding: 10px 18px;
+  border-radius: var(--radius-md);
+  background: var(--accent);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  transition: top 0.15s ease;
+}
+.skip-link:focus {
+  top: 12px;
+  color: #fff;
+  text-decoration: none;
+}
+
+/* 全局通知（后台与前台共用） */
+.aura-toast-wrap {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 180;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(420px, calc(100vw - 32px));
+  pointer-events: none;
+}
+.aura-toast {
+  padding: 11px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: var(--shadow-lift);
+  font-size: 13.5px;
+  line-height: 1.55;
+  pointer-events: auto;
+  animation: toast-in 0.2s ease;
+  overflow-wrap: anywhere;
+}
+.aura-toast.success { border-left: 3px solid #16a34a; }
+.aura-toast.error { border-left: 3px solid #ef4444; }
+.aura-toast.warn { border-left: 3px solid #d97706; }
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* 回到顶部 */
+.back-to-top {
+  position: fixed;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(22px, env(safe-area-inset-bottom));
+  z-index: 45;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--card) 92%, transparent);
+  backdrop-filter: blur(8px);
+  color: var(--fg);
+  font-size: 17px;
+  cursor: pointer;
+  box-shadow: var(--shadow);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(8px);
+  transition: opacity 0.2s, transform 0.2s, visibility 0.2s;
+}
+.back-to-top.show { opacity: 1; visibility: visible; transform: none; }
+.back-to-top:hover { border-color: var(--accent); color: var(--accent); }
+
 /* ============ 品牌渐变文字 ============ */
 .grad-text {
   background: var(--grad-brand);
@@ -129,9 +206,10 @@ hr {
   padding: 0 24px;
 }
 
-/* 页面主内容统一最小高度，避免短页页脚上浮 */
+/* 页面主内容统一最小高度：100dvh 兼容移动端动态地址栏 */
 main.container {
-  min-height: calc(100vh - 260px);
+  min-height: calc(100dvh - 260px);
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 /* ============ 通用工具类 ============ */
@@ -163,7 +241,15 @@ main.container {
   font-size: 1rem;
   max-width: var(--prose-max);
   margin-inline: auto;
+  overflow-wrap: anywhere;
 }
+.prose img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-inline: auto;
+}
+.prose a { overflow-wrap: anywhere; }
 
 .prose h2 {
   margin: 2em 0 0.6em;
@@ -227,8 +313,12 @@ main.container {
 }
 
 .prose table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
   border-collapse: collapse;
   margin: 1.2em 0;
+  -webkit-overflow-scrolling: touch;
 }
 
 .prose th, .prose td {
@@ -266,6 +356,18 @@ main.container {
   .container {
     padding: 0 14px;
   }
+  .prose pre {
+    padding: 0.8em 0.9em;
+    font-size: 0.82em;
+  }
+  .card-surface:hover {
+    transform: none;
+  }
+}
+
+/* 横屏矮视口：避免固定元素遮挡内容 */
+@media (max-height: 480px) and (orientation: landscape) {
+  .back-to-top, .aura-toast-wrap { bottom: 8px; }
 }
 
 /* ============ 动效偏好 ============ */
@@ -277,4 +379,13 @@ main.container {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* ============ 打印友好 ============ */
+@media print {
+  .nav-wrap, .footer-wrap, .clock-widget, .back-to-top, .aura-toast-wrap, .post-toc, .skip-link {
+    display: none !important;
+  }
+  body { background: #fff; color: #000; }
+  .prose pre, .prose blockquote { break-inside: avoid; }
 }

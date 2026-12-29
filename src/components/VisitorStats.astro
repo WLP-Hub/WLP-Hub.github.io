@@ -21,11 +21,10 @@
     <span class="stat-value mono" id="visitor-ip">获取中…</span>
   </span>
 </div>
-<p class="stats-privacy">隐私说明：本站为纯静态站点。页脚统计与匿名访问日志（页面、来源、城市级位置、设备类型）仅用于站长了解访问情况，不存储完整 IP，不与第三方共享。详见<a href="/about/">关于页</a>。</p>
+<p class="stats-privacy">隐私说明：访问量由不蒜子统计；公网 IP 由 api.ipify.org 获取并用于页脚展示与访问日志，城市级位置由 ipapi.co 获取以显示当地天气，天气来自 open-meteo。运行本地服务时，标准访问日志（IP、时间、方法、URL、协议、状态码、字节数、来源、UA）写入服务器 logs/ 目录，不进入公开仓库；纯静态托管时仅缓存在您的浏览器本地。详见<a href="/about/">关于页</a>。</p>
 
 <script>
   (function () {
-    // 当地实时时钟
     var clock = document.getElementById('local-time');
     function tick() {
       try {
@@ -35,12 +34,21 @@
     tick();
     setInterval(tick, 1000);
 
-    // 访客 IP（api.ipify.org，纯文本，无 Cookie）
+    // 访客 IP（api.ipify.org，24h 本地缓存，避免与采集器重复请求）
     var ipEl = document.getElementById('visitor-ip');
-    fetch('https://api.ipify.org?format=json')
-      .then(function (r) { return r.json(); })
-      .then(function (d) { ipEl.textContent = d.ip; })
-      .catch(function () { ipEl.textContent = '未知'; });
+    var cached = null;
+    try { cached = JSON.parse(localStorage.getItem('aura_visitor_ip') || 'null'); } catch (e) {}
+    if (cached && cached.ip && Date.now() - cached.t < 864e5) {
+      ipEl.textContent = cached.ip;
+    } else {
+      fetch('https://api.ipify.org?format=json')
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          ipEl.textContent = d.ip;
+          localStorage.setItem('aura_visitor_ip', JSON.stringify({ ip: d.ip, t: Date.now() }));
+        })
+        .catch(function () { ipEl.textContent = '未知'; });
+    }
   })();
 </script>
 

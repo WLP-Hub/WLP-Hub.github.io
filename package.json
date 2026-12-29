@@ -1,14 +1,16 @@
 {
   "name": "wlp-hub",
   "type": "module",
-  "version": "1.0.0",
+  "version": "2.1.0",
   "private": true,
-  "description": "wlp sre 的个人门户站：博客、项目与近况，托管于 GitHub Pages",
+  "description": "AURA NODE · wlp sre 的个人门户站：博客、项目、近况与本地无依赖运维服务",
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "check": "astro check"
+    "check": "astro check",
+    "serve": "node server.mjs",
+    "start": "node server.mjs"
   },
   "dependencies": {
     "@astrojs/rss": "^4.0.20",
@@ -18,5 +20,9 @@
     "dompurify": "^3.2.0",
     "marked": "^15.0.0",
     "sql.js": "^1.17.0"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "typescript": "^6.0.3"
   }
 }

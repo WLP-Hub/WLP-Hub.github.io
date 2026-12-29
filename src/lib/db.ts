@@ -18,7 +18,7 @@ async function loadSQL() {
 }
 
 function openIDB() {
-  return new Promise((resolve, reject) => {
+  return new Promise<any>((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, 1);
     req.onupgradeneeded = () => {
       req.result.createObjectStore(STORE);
@@ -32,19 +32,16 @@ export async function initDB() {
   if (db) return db;
   const SQLLib = await loadSQL();
   const idb = await openIDB();
-  const saved = await new Promise((resolve, reject) => {
+  const saved = await new Promise<any>((resolve, reject) => {
     const tx = idb.transaction(STORE, 'readonly');
     const req = tx.objectStore(STORE).get('db');
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
-  if (saved instanceof Uint8Array) {
-    db = new SQLLib.Database(saved);
-  } else {
-    db = new SQLLib.Database();
-    migrate(db);
-    await persist();
-  }
+  db = saved instanceof Uint8Array ? new SQLLib.Database(saved) : new SQLLib.Database();
+  // 新库建表与旧库增量迁移统一走 migrate（幂等）
+  migrate(db);
+  await persist();
   return db;
 }
 
@@ -81,13 +78,19 @@ function migrate(d) {
       ('site.tagline', '在节点之间构建系统，在字里行间沉淀思考'),
       ('ai.config', '{}');
   `);
+  // 旧库兼容：为已存在的 users 表补 algo 列（sha256 = 历史哈希，pbkdf2 = 新哈希）
+  try {
+    d.run("ALTER TABLE users ADD COLUMN algo TEXT NOT NULL DEFAULT 'sha256'");
+  } catch {
+    // 列已存在，忽略
+  }
 }
 
 export async function persist() {
   if (!db) return;
   const data = db.export();
   const idb = await openIDB();
-  await new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     const tx = idb.transaction(STORE, 'readwrite');
     tx.objectStore(STORE).put(new Uint8Array(data), 'db');
     tx.oncomplete = () => resolve();
@@ -96,9 +99,10 @@ export async function persist() {
 }
 
 // ── 查询便捷方法 ──
-export function run(sql, params = []) {
+// 写操作必须等待持久化完成，避免「已保存」提示后刷新页面丢数据
+export async function run(sql, params = []) {
   db.run(sql, params);
-  return persist();
+  await persist();
 }
 
 export function all(sql, params = []) {
@@ -114,21 +118,37 @@ export function get(sql, params = []) {
   return all(sql, params)[0];
 }
 
-// ── 用户：SHA-256 加盐（Web Crypto，无后端环境下的合理选择） ──
+// ── 用户：PBKDF2-HMAC-SHA256 加盐（Web Crypto，21 万次迭代） ──
+const PBKDF2_ITERATIONS = 210000;
+
+function toHex(buf) {
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export async function hashPassword(password, salt) {
   const enc = new TextEncoder();
-  const buf = await crypto.subtle.digest('SHA-256', enc.encode(salt + password));
-  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: enc.encode(salt), iterations: PBKDF2_ITERATIONS, hash: 'SHA-256' },
+    key,
+    256
+  );
+  return toHex(bits);
+}
+
+// 仅用于校验 V2.0 及更早版本遗留的 SHA-256 哈希
+async function legacyHashPassword(password, salt) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + password));
+  return toHex(buf);
 }
 
 export async function initAdmin(username, password) {
   const existing = get('SELECT id FROM users LIMIT 1');
   if (existing) throw new Error('管理员已初始化');
-  const salt = Array.from(crypto.getRandomValues(new Uint8Array(16)))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+  const salt = toHex(crypto.getRandomValues(new Uint8Array(16)));
   const hash = await hashPassword(password, salt);
-  run('INSERT INTO users (username, pass_hash, salt) VALUES (?, ?, ?)', [username, hash, salt]);
+  await run('INSERT INTO users (username, pass_hash, salt, algo) VALUES (?, ?, ?, ?)',
+    [username, hash, salt, 'pbkdf2']);
   await addLog('auth', '初始化管理员账户', '用户 ' + username);
   return true;
 }
@@ -136,8 +156,18 @@ export async function initAdmin(username, password) {
 export async function verifyLogin(username, password) {
   const user = get('SELECT * FROM users WHERE username = ?', [username]);
   if (!user) return null;
-  const hash = await hashPassword(password, user.salt);
-  return hash === user.pass_hash ? user : null;
+  const isLegacy = user.algo !== 'pbkdf2';
+  const hash = isLegacy
+    ? await legacyHashPassword(password, user.salt)
+    : await hashPassword(password, user.salt);
+  if (hash !== user.pass_hash) return null;
+  if (isLegacy) {
+    // 旧账号登录成功后自动升级为 PBKDF2
+    const upgraded = await hashPassword(password, user.salt);
+    await run('UPDATE users SET pass_hash = ?, algo = ? WHERE id = ?', [upgraded, 'pbkdf2', user.id]);
+    return { ...user, pass_hash: upgraded, algo: 'pbkdf2' };
+  }
+  return user;
 }
 
 export function hasAdmin() {
@@ -145,15 +175,18 @@ export function hasAdmin() {
 }
 
 // ── 草稿（title 字段存 JSON：{title, desc, tagsStr}，content 存正文） ──
-export function saveDraft(meta, content) {
+// 传入 id 时更新既有草稿，否则新增；返回 id 便于发布后精确删除
+export async function saveDraft(meta, content, id = null) {
   const metaStr = JSON.stringify(meta);
-  const existing = get('SELECT id FROM drafts ORDER BY updated_at DESC LIMIT 1');
-  if (existing && !existing.title) {
-    run('DELETE FROM drafts WHERE id=?', [existing.id]);
+  const tagsStr = JSON.stringify(meta.tagsStr || []);
+  if (id != null) {
+    await run("UPDATE drafts SET title = ?, content = ?, tags = ?, updated_at = datetime('now') WHERE id = ?",
+      [metaStr, content, tagsStr, id]);
+    return id;
   }
-  run('INSERT INTO drafts (title, content, tags) VALUES (?, ?, ?)',
-    [metaStr, content, JSON.stringify(meta.tagsStr || [])]);
-  return true;
+  await run('INSERT INTO drafts (title, content, tags) VALUES (?, ?, ?)',
+    [metaStr, content, tagsStr]);
+  return get('SELECT last_insert_rowid() AS id').id;
 }
 
 export function listDrafts() {
@@ -167,13 +200,13 @@ export function listDrafts() {
   });
 }
 
-export function deleteDraft(id) {
-  run('DELETE FROM drafts WHERE id=?', [id]);
+export async function deleteDraft(id) {
+  await run('DELETE FROM drafts WHERE id=?', [id]);
 }
 
 // ── 日志 ──
 export async function addLog(module, action, detail = '', level = 'info') {
-  run('INSERT INTO logs (module, action, detail, level) VALUES (?, ?, ?, ?)',
+  await run('INSERT INTO logs (module, action, detail, level) VALUES (?, ?, ?, ?)',
     [module, action, detail, level]);
 }
 
@@ -195,7 +228,7 @@ export function kvGet(key) {
 }
 
 export async function kvSet(key, value) {
-  run(`INSERT INTO kv (key, value, updated_at) VALUES (?, ?, datetime('now'))
+  await run(`INSERT INTO kv (key, value, updated_at) VALUES (?, ?, datetime('now'))
        ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=datetime('now')`, [key, value]);
 }
 

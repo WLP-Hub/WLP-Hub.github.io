@@ -14,38 +14,73 @@ interface Props {
 
 const { title, description = SITE.description } = Astro.props;
 const pageTitle = title === SITE.title ? title : `${title} · ${SITE.title}`;
+const canonical = new URL(Astro.url.pathname, Astro.site ?? 'https://wlp-hub.github.io').toString();
+const ogImage = new URL('/og-default.png', Astro.site ?? 'https://wlp-hub.github.io').toString();
 ---
 
 <!doctype html>
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>{pageTitle}</title>
     <meta name="description" content={description} />
     <meta name="author" content={SITE.author} />
     <meta name="generator" content={Astro.generator} />
+    <link rel="canonical" href={canonical} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="alternate" type="application/rss+xml" title={SITE.title} href="/rss.xml" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content={SITE.title} />
     <meta property="og:title" content={pageTitle} />
     <meta property="og:description" content={description} />
-    <meta property="og:url" content={Astro.url} />
-    <meta property="og:image" content="/og-default.png" />
-    <meta name="theme-color" content="#0b0b12" />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={ogImage} />
+    <meta name="theme-color" content="#0b0b12" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#fafafd" media="(prefers-color-scheme: light)" />
     <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
+    <a class="skip-link" href="#main-content">跳转到主要内容</a>
     <AnalogClock />
     <VisitTracker />
     <Nav />
-    <main class="container">
+    <main id="main-content" class="container">
       <slot />
     </main>
     <Footer>
       <VisitorStats slot="stats" />
     </Footer>
+    <button id="back-to-top" class="back-to-top" type="button" aria-label="回到顶部" title="回到顶部">↑</button>
+    <div id="aura-toast-wrap" class="aura-toast-wrap" role="status" aria-live="polite"></div>
   </body>
 </html>
+
+<script>
+  (function () {
+    // 全局轻量通知：供前台与后台统一使用
+    const wrap = document.getElementById('aura-toast-wrap');
+    (window as any).auraToast = function (msg: string, type: 'success' | 'error' | 'warn' | 'info' = 'info', ms = 4200) {
+      if (!wrap) return;
+      const el = document.createElement('div');
+      el.className = 'aura-toast ' + type;
+      el.textContent = String(msg);
+      wrap.appendChild(el);
+      setTimeout(function () { el.remove(); }, ms);
+    };
+
+    const btn = document.getElementById('back-to-top');
+    if (btn) {
+      const update = function () {
+        btn.classList.toggle('show', window.scrollY > 420);
+      };
+      window.addEventListener('scroll', update, { passive: true });
+      update();
+      btn.addEventListener('click', function () {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+    }
+  })();
+</script>

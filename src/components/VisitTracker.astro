@@ -1,14 +1,14 @@
 ---
-// 访客访问日志采集器：客户端采集 → localStorage 缓冲 → 管理员打开后台时经 PAT 上报仓库 _analytics/
-// 采集字段（网络层客户端可见 + 公共 API）：
-//   time / path / referrer / UA / language / screen / timezone / connection type / IP→地理
-// 隐私：IP 不直接存储，仅存城市级地理摘要；页面加载即视为匿名统计，页脚有说明
+// 访问日志采集器（静态托管模式降级方案）
+// 本地 Node 服务模式下，服务端会按完全相同的 10 字段格式直接写入 logs/access-YYYY-MM-DD.jsonl
+// 静态模式下，本脚本在浏览器 localStorage 按同样格式缓冲访客事件，供后台「访问日志」查看/导出
+// 字段：ip, user, time, method, url, protocol, status, bytes, referer, ua
 ---
 
 <script>
   (function () {
     var LS_QUEUE = 'aura_visit_queue';
-    var LS_SENT = 'aura_visit_sent_day';
+    var LS_IP = 'aura_visitor_ip';
     var MAX_QUEUE = 200;
 
     function readQueue() {
@@ -17,20 +17,38 @@
     function writeQueue(q) {
       try { localStorage.setItem(LS_QUEUE, JSON.stringify(q.slice(-MAX_QUEUE))); } catch (e) {}
     }
-
+    function localISO(d) {
+      var off = -d.getTimezoneOffset();
+      var sign = off >= 0 ? '+' : '-';
+      var hh = String(Math.floor(Math.abs(off) / 60)).padStart(2, '0');
+      var mm = String(Math.abs(off) % 60).padStart(2, '0');
+      return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().replace('Z', sign + hh + ':' + mm);
+    }
+    function cachedIP() {
+      try {
+        var c = JSON.parse(localStorage.getItem(LS_IP) || 'null');
+        if (c && c.ip && Date.now() - c.t < 864e5) return c.ip;
+      } catch (e) {}
+      return '-';
+    }
+    function pageBytes() {
+      try {
+        var nav = performance.getEntriesByType('navigation')[0] as any;
+        return nav && nav.transferSize ? nav.transferSize : 0;
+      } catch (e) { return 0; }
+    }
     function baseEvent() {
-      var nav = navigator;
-      var conn = nav.connection || nav.mozConnection || nav.webkitConnection || {};
       return {
-        t: new Date().toISOString(),
-        path: location.pathname,
-        ref: document.referrer || '(direct)',
-        ua: nav.userAgent,
-        lang: nav.language,
-        screen: screen.width + 'x' + screen.height,
-        tz: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
-        net: conn.effectiveType || '',
-        geo: null,
+        ip: cachedIP(),
+        user: '-',
+        time: localISO(new Date()),
+        method: 'GET',
+        url: location.pathname + location.search,
+        protocol: location.protocol === 'https:' ? 'HTTP/1.1' : 'HTTP/1.1',
+        status: 200,
+        bytes: pageBytes(),
+        referer: document.referrer || '-',
+        ua: navigator.userAgent || '-',
       };
     }
 
@@ -39,17 +57,20 @@
       var evt = baseEvent();
       queue.push(evt);
       writeQueue(queue);
-      // 复用 GeoWeather 的 24h 地理缓存，有则附加城市级摘要
-      try {
-        var geo = JSON.parse(localStorage.getItem('aura_geo_cache') || 'null');
-        if (geo && geo.place) evt.geo = geo.place;
-        writeQueue(readQueue());
-      } catch (e) {}
-      // 每天首个 PV 时标记待上报
-      var today = new Date().toISOString().slice(0, 10);
-      if (localStorage.getItem(LS_SENT) !== today) {
-        localStorage.setItem(LS_SENT, today);
-      }
+      // 复用 VisitorStats 的公网 IP 缓存，异步补写到最新一条事件
+      fetch('https://api.ipify.org?format=json')
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (!d || !d.ip) return;
+          localStorage.setItem(LS_IP, JSON.stringify({ ip: d.ip, t: Date.now() }));
+          var q = readQueue();
+          var last = q[q.length - 1];
+          if (last && last.time === evt.time) {
+            last.ip = d.ip;
+            writeQueue(q);
+          }
+        })
+        .catch(function () {});
     }
 
     if (document.visibilityState === 'visible') collect();
@@ -60,8 +81,7 @@
       }
     });
 
-    // 暴露给后台：管理员登录后调用上报
-    window.__auraVisitQueue = {
+    window['__auraVisitQueue'] = {
       read: readQueue,
       clear: function () { localStorage.removeItem(LS_QUEUE); },
       drain: function () {

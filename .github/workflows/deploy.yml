@@ -32,7 +32,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Astro check（类型 + 模板检查）
-        run: npx astro check || true
+        run: npm run check
       - name: Content collections 校验（构建试运行）
         run: npx astro build
   # ── 阶段 2：构建 + 部署 ──────────────────────

@@ -88,5 +88,12 @@ const yearRange = year > start ? `${start} - ${year}` : `${start}`;
     opacity: 0.75;
     text-align: center;
     margin: 0;
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 600px) {
+    .footer-wrap { margin-top: 56px; padding: 24px 0 calc(32px + env(safe-area-inset-bottom)); }
+    .row { flex-direction: column; justify-content: center; text-align: center; gap: 12px; }
+    .row.stats-row { gap: 6px; }
+    nav ul { flex-wrap: wrap; justify-content: center; gap: 12px 18px; }
   }
 </style>

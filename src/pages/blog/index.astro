@@ -21,11 +21,15 @@ const years = [...new Set(posts.map((p) => p.data.pubDate.getFullYear()))].sort(
   </header>
 
   <div class="blog-toolbar">
-    <input type="search" id="blog-search" placeholder="搜索标题、摘要、标签…" autocomplete="off" />
+    <div class="search-row">
+      <label class="sr-only" for="blog-search">搜索文章</label>
+      <input type="search" id="blog-search" placeholder="搜索标题、摘要、标签…（按 / 快速聚焦）" autocomplete="off" />
+      <span id="blog-count" class="muted mono" aria-live="polite">共 {posts.length} 篇</span>
+    </div>
     <div class="filter-row" role="group" aria-label="标签筛选">
-      <button class="filter-chip active" data-filter="*">全部</button>
+      <button class="filter-chip active" data-filter="*" aria-pressed="true">全部</button>
       {allTags.map(([tag, count]) => (
-        <button class="filter-chip" data-filter={tag}>#{tag} <span class="chip-count">{count}</span></button>
+        <button class="filter-chip" data-filter={tag} aria-pressed="false">#{tag} <span class="chip-count">{count}</span></button>
       ))}
     </div>
   </div>
@@ -71,15 +75,25 @@ const years = [...new Set(posts.map((p) => p.data.pubDate.getFullYear()))].sort(
     flex-direction: column;
     gap: 10px;
   }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
+  .search-row {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  }
+  #blog-count { font-size: 12.5px; white-space: nowrap; }
   #blog-search {
+    flex: 1;
     width: 100%;
     max-width: 460px;
+    min-height: 44px;
     padding: 10px 16px;
     border-radius: 999px;
     border: 1px solid var(--border);
     background: var(--card);
     color: var(--fg);
-    font-size: 14px;
+    font-size: 16px;
     transition: border-color 0.2s, box-shadow 0.2s;
   }
   #blog-search:focus {
@@ -93,7 +107,8 @@ const years = [...new Set(posts.map((p) => p.data.pubDate.getFullYear()))].sort(
     gap: 7px;
   }
   .filter-chip {
-    padding: 4px 13px;
+    min-height: 36px;
+    padding: 5px 14px;
     border-radius: 999px;
     border: 1px solid var(--border);
     background: var(--card);
@@ -131,21 +146,23 @@ const years = [...new Set(posts.map((p) => p.data.pubDate.getFullYear()))].sort(
 </style>
 
 <script>
-  // 轻量搜索 + 标签筛选：纯 DOM 操作，对构建期生成的列表做显隐
+  // 轻量搜索 + 标签筛选 + '/' 快捷键 + 结果计数：纯 DOM 操作，无框架运行时
   (function () {
-    var search = document.getElementById('blog-search');
-    var list = document.getElementById('blog-list');
-    var empty = document.getElementById('blog-empty');
-    var chips = document.querySelectorAll('.filter-chip');
+    var search = document.getElementById('blog-search') as any;
+    var list = document.getElementById('blog-list') as any;
+    var empty = document.getElementById('blog-empty') as any;
+    var count = document.getElementById('blog-count') as any;
+    var chips = Array.from(document.querySelectorAll('.filter-chip')) as any[];
+    if (!search || !list) return;
     var activeTag = '*';
     var kw = '';
 
-    var items = Array.from(list.querySelectorAll('.year-group .item')).map(function (el) {
+    var items = (Array.from(list.querySelectorAll('.year-group .item')) as any[]).map(function (el) {
       var a = el.querySelector('.title');
       return { el: el, href: a ? a.getAttribute('href') : '' };
     });
-    var raw = JSON.parse(list.dataset.raw || '[]');
-    var groups = Array.from(list.querySelectorAll('.year-group'));
+    var raw: any[] = JSON.parse(list.dataset.raw || '[]');
+    var groups = Array.from(list.querySelectorAll('.year-group')) as any[];
 
     function apply() {
       var shown = 0;
@@ -160,12 +177,13 @@ const years = [...new Set(posts.map((p) => p.data.pubDate.getFullYear()))].sort(
         if (vis) shown++;
       });
       groups.forEach(function (g) {
-        var any = Array.from(g.querySelectorAll('.item')).some(function (el) {
+        var any = Array.from<any>(g.querySelectorAll('.item')).some(function (el) {
           return el.style.display !== 'none';
         });
         g.style.display = any ? '' : 'none';
       });
-      empty.hidden = shown > 0;
+      if (empty) empty.hidden = shown > 0;
+      if (count) count.textContent = '显示 ' + shown + ' / ' + raw.length + ' 篇';
     }
 
     search.addEventListener('input', function () {
@@ -174,11 +192,28 @@ const years = [...new Set(posts.map((p) => p.data.pubDate.getFullYear()))].sort(
     });
     chips.forEach(function (chip) {
       chip.addEventListener('click', function () {
-        chips.forEach(function (c) { c.classList.remove('active'); });
+        chips.forEach(function (c) {
+          c.classList.remove('active');
+          c.setAttribute('aria-pressed', 'false');
+        });
         chip.classList.add('active');
+        chip.setAttribute('aria-pressed', 'true');
         activeTag = chip.dataset.filter;
         apply();
       });
+    });
+    document.addEventListener('keydown', function (e) {
+      var t = e.target as HTMLElement | null;
+      var typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+      if (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        search.focus();
+      } else if (e.key === 'Escape' && document.activeElement === search) {
+        search.value = '';
+        kw = '';
+        apply();
+        search.blur();
+      }
     });
   })();
 </script>

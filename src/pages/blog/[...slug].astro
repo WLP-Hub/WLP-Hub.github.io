@@ -19,8 +19,19 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
 ---
 
 <Base title={post.data.title} description={post.data.description}>
+  <div class="reading-progress" aria-hidden="true"><div id="read-progress-bar"></div></div>
   <article class="post-layout">
     <div class="post-main">
+      {toc.length >= 3 && (
+        <details class="toc-mobile">
+          <summary>本文目录（{toc.length} 节）</summary>
+          <nav aria-label="移动端目录">
+            {toc.map((h) => (
+              <a href={`#${h.slug}`} class={`toc-l${h.depth}`}>{h.text}</a>
+            ))}
+          </nav>
+        </details>
+      )}
       <header class="head">
         <h1>{post.data.title}</h1>
         <p class="meta mono">
@@ -54,13 +65,55 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
             <a href={`#${h.slug}`} class={`toc-l${h.depth}`} data-target={h.slug}>{h.text}</a>
           ))}
         </nav>
-        <div class="read-progress" aria-hidden="true"><div id="read-progress-bar"></div></div>
       </aside>
     )}
   </article>
 </Base>
 
 <style>
+  .reading-progress {
+    position: fixed;
+    top: 64px;
+    left: 0;
+    right: 0;
+    height: 3px;
+    z-index: 48;
+    background: transparent;
+    pointer-events: none;
+  }
+  #read-progress-bar {
+    height: 100%;
+    width: 0%;
+    background: var(--grad-brand);
+    transition: width 0.15s linear;
+  }
+  .toc-mobile {
+    display: none;
+    margin: 24px 0 8px;
+    padding: 10px 14px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    font-size: 13.5px;
+  }
+  .toc-mobile summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--fg);
+    min-height: 32px;
+  }
+  .toc-mobile nav {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 10px;
+    max-height: 45dvh;
+    overflow-y: auto;
+  }
+  .toc-mobile a { color: var(--muted); padding: 4px 0; }
+  .toc-mobile a.toc-l3 { padding-left: 16px; font-size: 12.5px; }
+  .toc-mobile a:hover { color: var(--accent); text-decoration: none; }
+
   .post-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 220px;
@@ -113,23 +166,15 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
     border-left-color: var(--accent);
     font-weight: 600;
   }
-  .read-progress {
-    margin-top: 14px;
-    height: 3px;
-    border-radius: 999px;
-    background: var(--tag-bg);
-    overflow: hidden;
-  }
-  #read-progress-bar {
-    height: 100%;
-    width: 0%;
-    background: var(--grad-brand);
-    transition: width 0.2s ease;
-  }
-
   @media (max-width: 900px) {
-    .post-layout { grid-template-columns: 1fr; }
+    .post-layout { grid-template-columns: minmax(0, 1fr); gap: 0; padding-top: 20px; }
     .post-toc { display: none; }
+    .toc-mobile { display: block; }
+    .reading-progress { top: 0; }
+  }
+  @media (max-width: 480px) {
+    .head h1 { font-size: 24px; }
+    .foot { margin: 28px 0 24px; }
   }
 </style>
 
@@ -146,9 +191,9 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
       window.addEventListener('scroll', update, { passive: true });
       update();
     }
-    var links = Array.from(document.querySelectorAll('#toc-nav a'));
+    var links = Array.from(document.querySelectorAll('#toc-nav a')) as any[];
     if (links.length) {
-      var byId = {};
+      var byId: Record<string, any> = {};
       links.forEach(function (l) {
         var el = document.getElementById(l.dataset.target);
         if (el) byId[l.dataset.target] = { link: l, el: el };

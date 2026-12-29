@@ -1,6 +1,6 @@
 ---
 title: "软件包管理 dnf-apt-源码与 systemd 服务"
-description: "围绕「软件包管理 dnf-apt-源码与 systemd 服务」展开。安装完毕的守护进程，则统一由 PID=1 的 systemd 进行生命周期、依赖关系、并发启动与 CGroup 资源隔离管理。文中按原理、核心要点、实操命令与配置、易错坑点及验证步骤组织，关键命令与配置可直接对照环境复用。"
+description: "对比 Rocky 的 dnf 与 Ubuntu 的 apt 在仓库配置、依赖求解和残留清理上的差异，演示源码编译 Nginx 的标准目录规范，并讲清 systemd Unit 覆盖优先级与服务生命周期管理。"
 pubDate: 2026-12-24
 tags: ["Linux","DNF","APT","源码编译","systemd"]
 ---

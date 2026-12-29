@@ -6,7 +6,8 @@ dist/
 # dependencies
 node_modules/
 
-# logs
+# logs（访问日志与运行日志含访客信息，不入库）
+logs/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*

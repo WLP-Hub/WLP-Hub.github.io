@@ -1,6 +1,6 @@
 ---
 title: "文本处理三剑客 grep-sed-awk 与正则"
-description: "围绕「文本处理三剑客 grep-sed-awk 与正则」展开。配合 cut/sort/uniq/xargs，90% 的日常日志分析都能一行命令搞定。文中按原理、核心要点、实操命令与配置、易错坑点及验证步骤组织，关键命令与配置可直接对照环境复用。"
+description: "以日志分析为主线，拆解 grep、sed、awk 与正则的流水线和核心参数，配合 cut、sort、uniq、xargs 完成 Nginx 日志统计、分组提取与 IP/邮箱等生产级校验模板。"
 pubDate: 2026-12-24
 tags: ["Linux","grep","sed","awk","正则表达式"]
 ---
