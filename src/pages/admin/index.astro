@@ -35,7 +35,7 @@ import Base from '../../layouts/Base.astro';
 
   const state: any = {
     octo: null, user: null, mode: null, view: 'dash',
-    posts: [], drafts: [], draft: null, lastCommit: null, ciStatus: null,
+    posts: [], drafts: [], draft: null, indexPosts: null, lastCommit: null, ciStatus: null,
     editorTimer: null, localServer: false, serverInfo: null,
     loginFails: 0, loginLockUntil: 0,
     summary: null, accessLogs: [], runtimeLogs: [],
@@ -141,7 +141,20 @@ import Base from '../../layouts/Base.astro';
       const data = await localAPI('/api/content/posts');
       return (data.posts || []).map((p: any) => ({ name: p.name, path: postPath(p.name), sha: '', title: p.title }));
     }
-    if (!state.octo) return [];
+    if (!state.octo) {
+      // 纯静态只读模式：从构建期文章索引展示真实文章数，不误报 0
+      if (!state.indexPosts) {
+        try {
+          const res = await fetch('/posts-index.json');
+          if (res.ok) {
+            state.indexPosts = (await res.json()).map((p: any) => ({
+              name: p.name, path: postPath(p.name), sha: '', title: p.title,
+            }));
+          }
+        } catch {}
+      }
+      return state.indexPosts || [];
+    }
     const { data } = await state.octo.repos.getContent({ ...REPO, path: 'src/content/blog' });
     return data.filter((f: any) => f.name.endsWith('.md')).map((f: any) => ({ name: f.name, path: f.path, sha: f.sha }));
   }
@@ -448,6 +461,14 @@ import Base from '../../layouts/Base.astro';
       render();
       toast('已安全退出并清除本机密钥', 'success');
     });
+    // 全局快捷键仅注册一次，避免反复切换写作视图导致重复保存/重复发布
+    document.addEventListener('keydown', (e: any) => {
+      if (state.view !== 'write') return;
+      const keys = (window as any).__auraEditorKeys;
+      if (!keys) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); keys.autoSave(); }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); keys.publish(); }
+    });
   }
 
   function renderView() {
@@ -703,11 +724,10 @@ import Base from '../../layouts/Base.astro';
       }
     }
     $('#publish', main).addEventListener('click', publish);
-    document.addEventListener('keydown', (e: any) => {
-      if (state.view !== 'write') return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); autoSave(false); }
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); publish(); }
-    });
+    (window as any).__auraEditorKeys = {
+      autoSave: () => autoSave(false),
+      publish: () => publish(),
+    };
   }
 
   // ━━ 免格式 Markdown 直接导入 ━━
@@ -872,6 +892,7 @@ import Base from '../../layouts/Base.astro';
 
   // ━━ 内容管理 ━━
   function renderPosts(main: any) {
+    const canWrite = state.localServer || !!state.octo;
     main.innerHTML = `
     <div class="view-head">
       <h1 class="view-title">内容管理</h1>
@@ -880,20 +901,22 @@ import Base from '../../layouts/Base.astro';
         <button id="new-post-btn" class="btn-primary">＋ 新文章</button>
       </div>
     </div>
+    ${canWrite ? '' : '<p class="muted small">当前为静态托管只读模式：可查看全部已发布文章；编辑、删除与在线发布需绑定 GitHub PAT 或启动本地服务。</p>'}
     <ul class="post-list-admin">
       ${state.posts.map((p: any) => `
       <li class="card-surface post-row">
         <span class="post-name" title="${esc(p.path)}">${esc(p.title || p.name)} <small class="muted mono">${esc(p.name)}</small></span>
         <span class="post-actions">
           <a class="btn-ghost" href="${esc(postURL(p.name))}" target="_blank" rel="noopener">查看 ↗</a>
-          <button class="btn-ghost" data-edit="${esc(p.path)}">编辑</button>
-          <button class="btn-danger" data-del="${esc(p.path)}">删除</button>
+          <button class="btn-ghost" data-edit="${esc(p.path)}" ${canWrite ? '' : 'disabled title="需绑定 PAT 或本地服务"'}>编辑</button>
+          <button class="btn-danger" data-del="${esc(p.path)}" ${canWrite ? '' : 'disabled title="需绑定 PAT 或本地服务"'}>删除</button>
         </span>
       </li>`).join('') || '<li class="muted">暂无文章</li>'}
     </ul>`;
     $('#go-import', main).addEventListener('click', () => goto('import'));
     $('#new-post-btn', main).addEventListener('click', () => { state.draft = null; goto('write'); });
     $$('.post-row button[data-edit]', main).forEach((b: any) => b.addEventListener('click', async () => {
+      if (!canWrite) { toast('编辑需绑定 PAT 或启动本地服务', 'warn'); return; }
       try {
         const { content } = await readFile(b.dataset.edit);
         const fm = parseSimpleFM(content);
@@ -903,6 +926,7 @@ import Base from '../../layouts/Base.astro';
       } catch (err: any) { toast('读取文章失败：' + err.message, 'error'); }
     }));
     $$('.post-row button[data-del]', main).forEach((b: any) => b.addEventListener('click', async () => {
+      if (!canWrite) { toast('删除需绑定 PAT 或启动本地服务', 'warn'); return; }
       const path = b.dataset.del;
       if (!confirm('确认删除 ' + path.split('/').pop() + '？此操作不可撤销。')) return;
       try {
@@ -1339,7 +1363,12 @@ import Base from '../../layouts/Base.astro';
       const ctrl = new AbortController();
       setTimeout(() => ctrl.abort(), 1500);
       const res = await fetch('/api/health', { signal: ctrl.signal });
-      if (res.ok) { state.localServer = true; state.serverInfo = await res.json(); }
+      if (res.ok) {
+        const info = await res.json();
+        if (info && info.service === 'aura-node-server' && info.mode !== 'static') {
+          state.localServer = true; state.serverInfo = info;
+        }
+      }
     } catch { state.localServer = false; }
     const mode = localStorage.getItem(LS.mode);
     let ok = false;

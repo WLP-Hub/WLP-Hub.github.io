@@ -21,7 +21,7 @@
     <span class="stat-value mono" id="visitor-ip">获取中…</span>
   </span>
 </div>
-<p class="stats-privacy">隐私说明：访问量由不蒜子统计；公网 IP 由 api.ipify.org 获取并用于页脚展示与访问日志，城市级位置由 ipapi.co 获取以显示当地天气，天气来自 open-meteo。运行本地服务时，标准访问日志（IP、时间、方法、URL、协议、状态码、字节数、来源、UA）写入服务器 logs/ 目录，不进入公开仓库；纯静态托管时仅缓存在您的浏览器本地。详见<a href="/about/">关于页</a>。</p>
+<p class="stats-privacy">隐私说明：访问量由不蒜子统计（不可用时显示 —）；公网 IP 与城市级位置由多源公共服务（ipwho.is / icanhazip / Cloudflare / geojs）获取，用于页脚展示、当地天气显示与访问日志，天气来自 open-meteo。运行本地服务时，标准访问日志（IP、时间、方法、URL、协议、状态码、字节数、来源、UA）写入服务器 logs/ 目录，不进入公开仓库；纯静态托管时仅缓存在您的浏览器本地。详见<a href="/about/">关于页</a>。</p>
 
 <script>
   (function () {
@@ -34,21 +34,84 @@
     tick();
     setInterval(tick, 1000);
 
-    // 访客 IP（api.ipify.org，24h 本地缓存，避免与采集器重复请求）
-    var ipEl = document.getElementById('visitor-ip');
-    var cached = null;
-    try { cached = JSON.parse(localStorage.getItem('aura_visitor_ip') || 'null'); } catch (e) {}
-    if (cached && cached.ip && Date.now() - cached.t < 864e5) {
-      ipEl.textContent = cached.ip;
-    } else {
-      fetch('https://api.ipify.org?format=json')
-        .then(function (r) { return r.json(); })
-        .then(function (d) {
-          ipEl.textContent = d.ip;
-          localStorage.setItem('aura_visitor_ip', JSON.stringify({ ip: d.ip, t: Date.now() }));
-        })
-        .catch(function () { ipEl.textContent = '未知'; });
+    function readLS(k) {
+      try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; }
     }
+    function writeLS(k, v) {
+      try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {}
+    }
+    function fetchTimeout(url, ms) {
+      var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var timer = ctl ? setTimeout(function () { ctl.abort(); }, ms) : null;
+      return fetch(url, ctl ? { signal: ctl.signal, cache: 'no-store' } : { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+        .finally(function () { if (timer) clearTimeout(timer); });
+    }
+
+    // 多源公网 IP 获取：国内网络优先 ipwho.is / icanhazip / Cloudflare，最后 ipify 兜底
+    // 共享 window.__auraGetIP，供 VisitTracker 与 GeoWeather 复用，避免重复请求
+    if (!window['__auraGetIP']) {
+      window['__auraGetIP'] = function () {
+        if (window['__auraIPPromise']) return window['__auraIPPromise'];
+        window['__auraIPPromise'] = (async function () {
+          var cached = readLS('aura_visitor_ip');
+          if (cached && cached.ip && Date.now() - cached.t < 864e5) return cached.ip;
+          var sources = [
+            function () {
+              return fetchTimeout('https://ipwho.is/', 6000).then(function (t) {
+                var d = JSON.parse(t);
+                if (!d || !d.success || !d.ip) throw new Error('bad payload');
+                // 一次拿到地理信息，写入缓存供 GeoWeather 复用
+                var place = [d.city, d.country].filter(Boolean).join(' · ');
+                if (place && d.latitude != null) {
+                  writeLS('aura_geo_cache', { t: Date.now(), place: place, lat: d.latitude, lon: d.longitude });
+                }
+                return d.ip;
+              });
+            },
+            function () {
+              return fetchTimeout('https://ipv4.icanhazip.com', 6000).then(function (t) {
+                var ip = t.trim(); if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip)) throw new Error('bad ip'); return ip;
+              });
+            },
+            function () {
+              return fetchTimeout('https://www.cloudflare.com/cdn-cgi/trace', 6000).then(function (t) {
+                var m = t.match(/(?:^|\n)ip=(\S+)/); if (!m) throw new Error('no ip'); return m[1];
+              });
+            },
+            function () {
+              return fetchTimeout('https://api.ipify.org?format=json', 6000).then(function (t) {
+                var d = JSON.parse(t); if (!d.ip) throw new Error('no ip'); return d.ip;
+              });
+            }
+          ];
+          for (var i = 0; i < sources.length; i++) {
+            try {
+              var ip = await sources[i]();
+              if (ip) { writeLS('aura_visitor_ip', { ip: ip, t: Date.now() }); return ip; }
+            } catch (e) {}
+          }
+          return null;
+        })();
+        return window['__auraIPPromise'];
+      };
+    }
+
+    var ipEl = document.getElementById('visitor-ip');
+    window['__auraGetIP']().then(function (ip) {
+      if (ipEl) ipEl.textContent = ip || '未知';
+    });
+
+    // 不蒜子不可用时（被插件拦截或网络超时）不永久显示省略号
+    setTimeout(function () {
+      var pv = document.getElementById('busuanzi_value_site_pv');
+      var uv = document.getElementById('busuanzi_value_site_uv');
+      if (pv && (!pv.textContent || pv.textContent.trim() === '…')) {
+        pv.textContent = '—';
+        if (uv) uv.textContent = '—';
+        pv.title = uv && uv.title ? uv.title : '访问统计服务暂不可用';
+      }
+    }, 4500);
   })();
 </script>
 

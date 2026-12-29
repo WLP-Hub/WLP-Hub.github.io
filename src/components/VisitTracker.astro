@@ -57,20 +57,18 @@
       var evt = baseEvent();
       queue.push(evt);
       writeQueue(queue);
-      // 复用 VisitorStats 的公网 IP 缓存，异步补写到最新一条事件
-      fetch('https://api.ipify.org?format=json')
-        .then(function (r) { return r.json(); })
-        .then(function (d) {
-          if (!d || !d.ip) return;
-          localStorage.setItem(LS_IP, JSON.stringify({ ip: d.ip, t: Date.now() }));
+      // 复用 VisitorStats 的多源公网 IP 获取（共享 Promise + 24h 缓存），异步补写到最新一条事件
+      if (typeof window['__auraGetIP'] === 'function') {
+        window['__auraGetIP']().then(function (ip) {
+          if (!ip) return;
           var q = readQueue();
           var last = q[q.length - 1];
           if (last && last.time === evt.time) {
-            last.ip = d.ip;
+            last.ip = ip;
             writeQueue(q);
           }
-        })
-        .catch(function () {});
+        }).catch(function () {});
+      }
     }
 
     if (document.visibilityState === 'visible') collect();

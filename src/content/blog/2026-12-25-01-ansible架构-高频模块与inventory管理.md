@@ -901,5 +901,5 @@ ansible-playbook first-playbook.yml                  # 再执行一遍：理想�
 5. 在 Rocky 10 上 `package` 模块报导入错误，你会怎么查？→ 看完整报错里的模块名/缺失绑定，`dnf list 'python3-*dnf*'` 确认包名，安装绑定或升级 ansible-core，临时用 `command` 兜底并加 `creates`。
 6. `state=latest` 与 `state=present` 区别？→ 前者会升级到最新，后者只保证已安装，不主动升级。
 
-下一篇：[02 · Ansible Playbook 进阶、Jinja2 与 Role 编排](02-Ansible-Playbook进阶、Jinja2与Role编排.md)，把本篇的 ad-hoc 步骤变成可复用、可测试、可审计的自动化代码。
+下一篇：02 · Ansible Playbook 进阶、Jinja2 与 Role 编排（整理中），把本篇的 ad-hoc 步骤变成可复用、可测试、可审计的自动化代码。
 
