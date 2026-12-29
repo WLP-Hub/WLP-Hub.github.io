@@ -5,6 +5,8 @@ import Footer from '../components/Footer.astro';
 import VisitorStats from '../components/VisitorStats.astro';
 import AnalogClock from '../components/AnalogClock.astro';
 import VisitTracker from '../components/VisitTracker.astro';
+import CommandPalette from '../components/CommandPalette.astro';
+import Icon from '../components/Icon.astro';
 import '../styles/global.css';
 
 interface Props {
@@ -38,9 +40,17 @@ const ogImage = new URL('/og-default.png', Astro.site ?? 'https://wlp-hub.github
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
     <meta property="og:image" content={ogImage} />
-    <meta name="theme-color" content="#0b0b12" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#fafafd" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#090910" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f8f9fc" media="(prefers-color-scheme: light)" />
     <meta name="twitter:card" content="summary_large_image" />
+    <script is:inline>
+      (function () {
+        try {
+          var t = localStorage.getItem('aura_theme');
+          if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <a class="skip-link" href="#main-content">跳转到主要内容</a>
@@ -53,32 +63,54 @@ const ogImage = new URL('/og-default.png', Astro.site ?? 'https://wlp-hub.github
     <Footer>
       <VisitorStats slot="stats" />
     </Footer>
-    <button id="back-to-top" class="back-to-top" type="button" aria-label="回到顶部" title="回到顶部">↑</button>
+    <button id="back-to-top" class="back-to-top" type="button" aria-label="回到顶部" title="回到顶部">
+      <Icon name="arrow-up" size={18} strokeWidth={2} />
+    </button>
     <div id="aura-toast-wrap" class="aura-toast-wrap" role="status" aria-live="polite"></div>
+    <CommandPalette />
   </body>
 </html>
 
 <script>
   (function () {
-    // 全局轻量通知：供前台与后台统一使用
+    const MAX_TOASTS = 5;
+    const VALID_TYPES = new Set(['success', 'error', 'warn', 'info']);
     const wrap = document.getElementById('aura-toast-wrap');
-    (window as any).auraToast = function (msg: string, type: 'success' | 'error' | 'warn' | 'info' = 'info', ms = 4200) {
+
+    // 全局轻量通知：限制并发上限 + 平滑退场动画，供前后台统一调用
+    (window as unknown as Record<string, unknown>).auraToast = function (
+      msg: string,
+      type: 'success' | 'error' | 'warn' | 'info' = 'info',
+      ms = 4200
+    ) {
       if (!wrap) return;
+      const safeType = VALID_TYPES.has(type) ? type : 'info';
+      const safeMs = Number.isFinite(ms) && ms >= 800 ? ms : 4200;
+
+      // 超过上限时移除最早的一条，避免遮挡视口
+      while (wrap.children.length >= MAX_TOASTS) {
+        wrap.firstElementChild?.remove();
+      }
+
       const el = document.createElement('div');
-      el.className = 'aura-toast ' + type;
-      el.textContent = String(msg);
+      el.className = `aura-toast ${safeType}`;
+      el.textContent = String(msg ?? '');
       wrap.appendChild(el);
-      setTimeout(function () { el.remove(); }, ms);
+
+      window.setTimeout(() => {
+        el.classList.add('leaving');
+        window.setTimeout(() => el.remove(), 220);
+      }, safeMs);
     };
 
     const btn = document.getElementById('back-to-top');
     if (btn) {
-      const update = function () {
+      const update = () => {
         btn.classList.toggle('show', window.scrollY > 420);
       };
       window.addEventListener('scroll', update, { passive: true });
       update();
-      btn.addEventListener('click', function () {
+      btn.addEventListener('click', () => {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
     }

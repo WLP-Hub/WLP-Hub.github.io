@@ -1,15 +1,18 @@
 ---
+import Icon from './Icon.astro';
 // 访客统计条：访客当地时间（实时时钟）、访问次数（不蒜子 PV/UV）、访客 IP
 // 结构零 JS 渲染，脚本仅用于填充动态数值（当地时钟、IP、计数回填）
 ---
 
 <div class="stats-bar" id="visitor-stats">
   <span class="stat">
+    <Icon name="clock" size={13} class="stat-icon" />
     <span class="stat-label">当地时间</span>
     <span class="stat-value mono" id="local-time">--:--:--</span>
   </span>
   <span class="stat-sep" aria-hidden="true"></span>
   <span class="stat">
+    <Icon name="activity" size={13} class="stat-icon" />
     <span class="stat-label">访问量</span>
     <span class="stat-value mono">
       <span id="busuanzi_value_site_pv">…</span> 次 / <span id="busuanzi_value_site_uv">…</span> 人
@@ -17,99 +20,120 @@
   </span>
   <span class="stat-sep" aria-hidden="true"></span>
   <span class="stat">
+    <Icon name="globe" size={13} class="stat-icon" />
     <span class="stat-label">您的 IP</span>
     <span class="stat-value mono" id="visitor-ip">获取中…</span>
   </span>
 </div>
-<p class="stats-privacy">隐私说明：访问量由不蒜子统计（不可用时显示 —）；公网 IP 与城市级位置由多源公共服务（ipwho.is / icanhazip / Cloudflare / geojs）获取，用于页脚展示、当地天气显示与访问日志，天气来自 open-meteo。运行本地服务时，标准访问日志（IP、时间、方法、URL、协议、状态码、字节数、来源、UA）写入服务器 logs/ 目录，不进入公开仓库；纯静态托管时仅缓存在您的浏览器本地。详见<a href="/about/">关于页</a>。</p>
+<p class="stats-privacy">隐私说明：访问量由不蒜子统计（不可用时显示 —）；公网 IP 与城市级位置由多源公共服务（ipwho.is / icanhazip / Cloudflare / geojs）获取，用于页脚展示、当地天气显示与访问日志，天气来自 open-meteo。运行本地服务时，标准访问日志写入服务器 logs/ 目录，不进入公开仓库；纯静态托管时仅缓存在您的浏览器本地。详见<a href="/about/">关于页</a>。</p>
 
 <script>
   (function () {
-    var clock = document.getElementById('local-time');
-    function tick() {
+    const clock = document.getElementById('local-time');
+    if (clock) {
+      const tick = () => {
+        try {
+          clock.textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+        } catch {}
+      };
+      tick();
+      window.setInterval(tick, 1000);
+    }
+
+    function readLS(k: string): Record<string, unknown> | null {
       try {
-        clock.textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
-      } catch (e) {}
+        const val = JSON.parse(localStorage.getItem(k) || 'null');
+        return val && typeof val === 'object' ? val : null;
+      } catch {
+        return null;
+      }
     }
-    tick();
-    setInterval(tick, 1000);
-
-    function readLS(k) {
-      try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; }
+    function writeLS(k: string, v: unknown) {
+      try { localStorage.setItem(k, JSON.stringify(v)); } catch {}
     }
-    function writeLS(k, v) {
-      try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {}
-    }
-    function fetchTimeout(url, ms) {
-      var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      var timer = ctl ? setTimeout(function () { ctl.abort(); }, ms) : null;
+    function fetchTimeout(url: string, ms: number) {
+      const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctl ? window.setTimeout(() => ctl.abort(), ms) : null;
       return fetch(url, ctl ? { signal: ctl.signal, cache: 'no-store' } : { cache: 'no-store' })
-        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
-        .finally(function () { if (timer) clearTimeout(timer); });
+        .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); })
+        .finally(() => { if (timer !== null) window.clearTimeout(timer); });
     }
 
-    // 多源公网 IP 获取：国内网络优先 ipwho.is / icanhazip / Cloudflare，最后 ipify 兜底
-    // 共享 window.__auraGetIP，供 VisitTracker 与 GeoWeather 复用，避免重复请求
-    if (!window['__auraGetIP']) {
-      window['__auraGetIP'] = function () {
-        if (window['__auraIPPromise']) return window['__auraIPPromise'];
-        window['__auraIPPromise'] = (async function () {
-          var cached = readLS('aura_visitor_ip');
-          if (cached && cached.ip && Date.now() - cached.t < 864e5) return cached.ip;
-          var sources = [
-            function () {
-              return fetchTimeout('https://ipwho.is/', 6000).then(function (t) {
-                var d = JSON.parse(t);
-                if (!d || !d.success || !d.ip) throw new Error('bad payload');
-                // 一次拿到地理信息，写入缓存供 GeoWeather 复用
-                var place = [d.city, d.country].filter(Boolean).join(' · ');
-                if (place && d.latitude != null) {
-                  writeLS('aura_geo_cache', { t: Date.now(), place: place, lat: d.latitude, lon: d.longitude });
-                }
-                return d.ip;
-              });
-            },
-            function () {
-              return fetchTimeout('https://ipv4.icanhazip.com', 6000).then(function (t) {
-                var ip = t.trim(); if (!/^\d+\.\d+\.\d+\.\d+$/.test(ip)) throw new Error('bad ip'); return ip;
-              });
-            },
-            function () {
-              return fetchTimeout('https://www.cloudflare.com/cdn-cgi/trace', 6000).then(function (t) {
-                var m = t.match(/(?:^|\n)ip=(\S+)/); if (!m) throw new Error('no ip'); return m[1];
-              });
-            },
-            function () {
-              return fetchTimeout('https://api.ipify.org?format=json', 6000).then(function (t) {
-                var d = JSON.parse(t); if (!d.ip) throw new Error('no ip'); return d.ip;
-              });
-            }
+    // 多源公网 IP 获取：共享 window.__auraGetIP，供 VisitTracker 与 GeoWeather 复用
+    const win = window as unknown as Record<string, unknown>;
+    if (!win.__auraGetIP) {
+      win.__auraGetIP = function (): Promise<string | null> {
+        if (win.__auraIPPromise) return win.__auraIPPromise as Promise<string | null>;
+        win.__auraIPPromise = (async () => {
+          const cached = readLS('aura_visitor_ip') as { ip?: string; t?: number } | null;
+          if (cached && cached.ip && typeof cached.t === 'number' && Date.now() - cached.t < 864e5) {
+            return cached.ip;
+          }
+          const sources = [
+            () => fetchTimeout('https://ipwho.is/', 6000).then((t) => {
+              const d = JSON.parse(t);
+              if (!d || !d.success || !d.ip) throw new Error('bad payload');
+              const place = [d.city, d.country].filter(Boolean).join(' · ');
+              if (place && d.latitude != null && d.longitude != null) {
+                writeLS('aura_geo_cache', {
+                  t: Date.now(),
+                  place,
+                  lat: Number(d.latitude),
+                  lon: Number(d.longitude),
+                });
+              }
+              return String(d.ip);
+            }),
+            () => fetchTimeout('https://ipv4.icanhazip.com', 6000).then((t) => {
+              const ip = t.trim();
+              if (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(ip)) throw new Error('bad ip');
+              return ip;
+            }),
+            () => fetchTimeout('https://www.cloudflare.com/cdn-cgi/trace', 6000).then((t) => {
+              const m = t.match(/(?:^|\n)ip=(\S+)/);
+              if (!m) throw new Error('no ip');
+              return m[1];
+            }),
+            () => fetchTimeout('https://api.ipify.org?format=json', 6000).then((t) => {
+              const d = JSON.parse(t);
+              if (!d || !d.ip) throw new Error('no ip');
+              return String(d.ip);
+            }),
           ];
-          for (var i = 0; i < sources.length; i++) {
+          for (const source of sources) {
             try {
-              var ip = await sources[i]();
-              if (ip) { writeLS('aura_visitor_ip', { ip: ip, t: Date.now() }); return ip; }
-            } catch (e) {}
+              const ip = await source();
+              if (ip) {
+                writeLS('aura_visitor_ip', { ip, t: Date.now() });
+                return ip;
+              }
+            } catch {
+              // 尝试下一个 IP 源
+            }
           }
           return null;
         })();
-        return window['__auraIPPromise'];
+        return win.__auraIPPromise as Promise<string | null>;
       };
     }
 
-    var ipEl = document.getElementById('visitor-ip');
-    window['__auraGetIP']().then(function (ip) {
+    const ipEl = document.getElementById('visitor-ip');
+    (win.__auraGetIP as () => Promise<string | null>)().then((ip) => {
       if (ipEl) ipEl.textContent = ip || '未知';
     });
 
-    // 不蒜子不可用时（被插件拦截或网络超时）不永久显示省略号
-    setTimeout(function () {
-      var pv = document.getElementById('busuanzi_value_site_pv');
-      var uv = document.getElementById('busuanzi_value_site_uv');
+    // 不蒜子不可用时（被插件拦截或网络超时）统一优雅降级
+    window.setTimeout(() => {
+      const pv = document.getElementById('busuanzi_value_site_pv');
+      const uv = document.getElementById('busuanzi_value_site_uv');
+      const fallbackMsg = '访问统计服务暂不可用';
       if (pv && (!pv.textContent || pv.textContent.trim() === '…')) {
         pv.textContent = '—';
-        if (uv) uv.textContent = '—';
-        pv.title = uv && uv.title ? uv.title : '访问统计服务暂不可用';
+        pv.title = fallbackMsg;
+      }
+      if (uv && (!uv.textContent || uv.textContent.trim() === '…')) {
+        uv.textContent = '—';
+        uv.title = fallbackMsg;
       }
     }, 4500);
   })();
@@ -129,12 +153,14 @@
   }
   .stat {
     display: inline-flex;
-    align-items: baseline;
-    gap: 6px;
+    align-items: center;
+    gap: 5px;
   }
-  .stat-label {
-    opacity: 0.8;
+  .stat :global(.stat-icon) {
+    color: var(--accent);
+    opacity: 0.78;
   }
+  .stat-label { opacity: 0.85; }
   .stat-value {
     color: var(--fg);
     font-size: 12.5px;
@@ -147,12 +173,8 @@
     opacity: 0.5;
   }
   @media (max-width: 480px) {
-    .stats-bar {
-      gap: 6px 10px;
-    }
-    .stat-sep {
-      display: none;
-    }
+    .stats-bar { gap: 6px 10px; }
+    .stat-sep { display: none; }
   }
   .stats-privacy {
     margin: 6px 0 0;

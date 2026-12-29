@@ -1,4 +1,6 @@
 ---
+import Icon from './Icon.astro';
+
 interface Props {
   title: string;
   description: string;
@@ -13,15 +15,20 @@ const fmt = (d: Date) => d.toISOString().slice(0, 10);
 ---
 
 <article class="item">
-  <div class="date mono">{fmt(date)}</div>
+  <div class="date mono">
+    <Icon name="calendar" size={13} class="date-icon" />
+    <span>{fmt(date)}</span>
+  </div>
   <div class="body">
-    <a href={href} class="title">{title}</a>
-    {updatedDate && <span class="updated">更新于 {fmt(updatedDate)}</span>}
+    <div class="title-line">
+      <a href={href} class="title">{title}</a>
+      {updatedDate && <span class="updated mono">更新 {fmt(updatedDate)}</span>}
+    </div>
     <p class="desc">{description}</p>
     {tags.length > 0 && (
       <ul class="tags">
         {tags.map((t) => (
-          <li><a href={`/tags/${t}/`}>#{t}</a></li>
+          <li><a href={`/tags/${encodeURIComponent(t)}/`}>#{t}</a></li>
         ))}
       </ul>
     )}
@@ -31,60 +38,92 @@ const fmt = (d: Date) => d.toISOString().slice(0, 10);
 <style>
   .item {
     display: grid;
-    grid-template-columns: 110px 1fr;
+    grid-template-columns: 124px 1fr;
     gap: 18px;
-    padding: 16px 0;
+    padding: 16px 14px;
+    margin: 0 -14px;
+    border-radius: var(--radius-md);
     border-bottom: 1px solid var(--border);
+    transition: background 0.18s ease, border-color 0.18s ease;
+  }
+  .item:hover {
+    background: color-mix(in srgb, var(--card) 82%, transparent);
+    border-bottom-color: transparent;
   }
   .item:last-child {
     border-bottom: 0;
   }
   .date {
-    font-size: 13px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    align-self: start;
+    font-size: 12.5px;
     color: var(--muted);
-    padding-top: 3px;
+    padding-top: 4px;
+    white-space: nowrap;
+  }
+  .date :global(.date-icon) {
+    opacity: 0.65;
+  }
+  .title-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
   }
   .title {
     font-weight: 600;
-    font-size: 16.5px;
+    font-size: 16px;
     color: var(--fg);
+    transition: color 0.15s;
   }
   .title:hover {
     color: var(--accent);
+    text-decoration: none;
   }
   .updated {
-    margin-left: 10px;
-    font-size: 12.5px;
+    font-size: 11.5px;
     color: var(--muted);
+    background: var(--tag-bg);
+    padding: 1px 8px;
+    border-radius: 999px;
   }
   .desc {
     margin: 6px 0 0;
     font-size: 14px;
     color: var(--muted);
-    line-height: 1.6;
+    line-height: 1.62;
   }
   .tags {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: 6px;
     list-style: none;
-    margin: 8px 0 0;
+    margin: 9px 0 0;
     padding: 0;
   }
   .tags a {
-    font-size: 12.5px;
-    color: var(--muted);
+    display: inline-block;
+    font-size: 12px;
+    padding: 1px 9px;
+    border-radius: 999px;
+    background: var(--tag-bg);
+    color: var(--tag-fg);
+    transition: background 0.15s, color 0.15s;
   }
   .tags a:hover {
+    background: var(--accent-weak);
     color: var(--accent);
+    text-decoration: none;
   }
   @media (max-width: 640px) {
     .item {
       grid-template-columns: 1fr;
       gap: 4px;
+      margin: 0 -8px;
+      padding: 14px 8px;
     }
-    .date {
-      padding-top: 0;
-    }
+    .date { padding-top: 0; }
   }
 </style>

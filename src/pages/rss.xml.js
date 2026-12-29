@@ -3,8 +3,9 @@ import { getCollection } from 'astro:content';
 import { SITE } from '../config';
 
 export async function GET(context) {
+  const now = new Date();
   const posts = (await getCollection('blog'))
-    .filter((post) => !post.data.draft)
+    .filter((post) => !post.data.draft && post.data.pubDate <= now)
     .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
 
   return rss({

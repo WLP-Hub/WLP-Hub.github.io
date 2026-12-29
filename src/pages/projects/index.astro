@@ -13,7 +13,7 @@ const projects = (await getCollection('projects'))
     <p>最近在折腾的一些东西</p>
   </header>
   <div class="bento-grid" style="padding-bottom: 40px;">
-    {projects.map((p) => <ProjectCard {...p.data} />)}
+    {projects.map((p) => <ProjectCard {...p.data} slug={p.id} />)}
   </div>
 </Base>
 

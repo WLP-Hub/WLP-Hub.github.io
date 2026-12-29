@@ -1,0 +1,190 @@
+---
+import { getCollection, render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import Icon from '../../components/Icon.astro';
+
+export async function getStaticPaths() {
+  const projects = await getCollection('projects');
+  return projects.map((project) => ({
+    params: { slug: project.id },
+    props: { project },
+  }));
+}
+
+const { project } = Astro.props;
+const { Content } = await render(project);
+const statusLabel = { active: '活跃', maintenance: '维护中', archived: '已归档' } as const;
+const isExternal = (u: string) => /^https?:\/\//i.test(u);
+---
+
+<Base title={project.data.name} description={project.data.description}>
+  <article class="proj-detail">
+    <a href="/projects/" class="back-link">
+      <Icon name="arrow-left" size={14} />
+      <span>返回项目列表</span>
+    </a>
+
+    <header class="head">
+      <div class="head-top">
+        <span class="proj-badge"><Icon name="layers" size={18} /></span>
+        <span class={`status status-${project.data.status}`}>{statusLabel[project.data.status]}</span>
+      </div>
+      <h1>{project.data.name}</h1>
+      <p class="desc">{project.data.description}</p>
+
+      {project.data.tech.length > 0 && (
+        <ul class="tech">
+          {project.data.tech.map((t) => <li class="mono">{t}</li>)}
+        </ul>
+      )}
+
+      {(project.data.url || project.data.repo) && (
+        <div class="actions">
+          {project.data.url && (
+            <a
+              href={project.data.url}
+              class="btn primary"
+              target={isExternal(project.data.url) ? '_blank' : undefined}
+              rel={isExternal(project.data.url) ? 'noopener noreferrer' : undefined}
+            >
+              <Icon name="external" size={15} />
+              <span>在线访问</span>
+            </a>
+          )}
+          {project.data.repo && (
+            <a
+              href={project.data.repo}
+              class="btn"
+              target={isExternal(project.data.repo) ? '_blank' : undefined}
+              rel={isExternal(project.data.repo) ? 'noopener noreferrer' : undefined}
+            >
+              <Icon name="github" size={15} />
+              <span>查看源码</span>
+            </a>
+          )}
+        </div>
+      )}
+    </header>
+
+    <div class="prose">
+      <Content />
+    </div>
+  </article>
+</Base>
+
+<style>
+  .proj-detail {
+    max-width: var(--prose-max);
+    margin: 0 auto;
+    padding: 40px 0 48px;
+  }
+  .back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13.5px;
+    color: var(--muted);
+    margin-bottom: 20px;
+  }
+  .back-link:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .head {
+    padding: 24px 26px;
+    margin-bottom: 28px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow);
+  }
+  .head-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+  }
+  .proj-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: var(--accent-weak);
+    color: var(--accent);
+  }
+  .status {
+    font-size: 12px;
+    padding: 3px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .status-active {
+    color: var(--ok);
+    border-color: color-mix(in srgb, var(--ok) 35%, var(--border));
+    background: color-mix(in srgb, var(--ok) 10%, transparent);
+  }
+  .status-maintenance {
+    color: var(--warn);
+    border-color: color-mix(in srgb, var(--warn) 35%, var(--border));
+    background: color-mix(in srgb, var(--warn) 10%, transparent);
+  }
+  h1 {
+    margin: 0 0 8px;
+    font-size: clamp(24px, 4vw, 32px);
+  }
+  .desc {
+    margin: 0 0 14px;
+    font-size: 15px;
+    color: var(--muted);
+    line-height: 1.65;
+  }
+  .tech {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    list-style: none;
+    margin: 0 0 18px;
+    padding: 0;
+  }
+  .tech li {
+    font-size: 12px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: var(--tag-bg);
+    color: var(--tag-fg);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 40px;
+    padding: 0 18px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--fg);
+    font-size: 13.5px;
+    font-weight: 600;
+    transition: border-color 0.2s, color 0.2s, transform 0.2s var(--ease-spring);
+  }
+  .btn:hover {
+    text-decoration: none;
+    border-color: var(--accent);
+    color: var(--accent);
+    transform: translateY(-2px);
+  }
+  .btn.primary {
+    background: var(--grad-brand);
+    border-color: transparent;
+    color: #fff;
+  }
+  .btn.primary:hover { color: #fff; }
+</style>

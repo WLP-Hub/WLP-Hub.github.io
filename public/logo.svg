@@ -1,13 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 64">
   <defs>
+    <linearGradient id="aura-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#141422"/>
+      <stop offset="1" stop-color="#090910"/>
+    </linearGradient>
     <linearGradient id="aura" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#818cf8"/>
-      <stop offset="0.5" stop-color="#a78bfa"/>
+      <stop offset="0.52" stop-color="#a78bfa"/>
       <stop offset="1" stop-color="#22d3ee"/>
     </linearGradient>
+    <radialGradient id="aura-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#67e8f9" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#06b6d4" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <rect width="320" height="64" rx="14" fill="#0b0b12"/>
-  <circle cx="42" cy="32" r="16" fill="none" stroke="url(#aura)" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="74 27" transform="rotate(-55 42 32)"/>
-  <circle cx="42" cy="32" r="5" fill="#22d3ee"/>
-  <text x="72" y="40" font-family="'Segoe UI', -apple-system, sans-serif" font-size="24" font-weight="700" fill="url(#aura)" letter-spacing="2">AURA NODE</text>
+  <rect width="320" height="64" rx="16" fill="url(#aura-bg)"/>
+  <rect x="0.75" y="0.75" width="318.5" height="62.5" rx="15.25" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="1.5"/>
+  <circle cx="40" cy="32" r="19" fill="none" stroke="url(#aura)" stroke-opacity="0.22" stroke-width="1.5" stroke-dasharray="5 5"/>
+  <circle cx="40" cy="32" r="15.5" fill="none" stroke="url(#aura)" stroke-width="3.8" stroke-linecap="round" stroke-dasharray="72 26" transform="rotate(-55 40 32)"/>
+  <circle cx="40" cy="32" r="10" fill="url(#aura-glow)"/>
+  <circle cx="40" cy="32" r="4.5" fill="#e0f2fe"/>
+  <circle cx="54.5" cy="25" r="2.2" fill="#22d3ee"/>
+  <text x="72" y="40" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif" font-size="24" font-weight="700" fill="url(#aura)" letter-spacing="2.2">AURA NODE</text>
 </svg>

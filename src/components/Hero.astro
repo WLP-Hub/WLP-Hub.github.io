@@ -1,81 +1,199 @@
 ---
 import { SITE } from '../config';
+import Icon, { type IconName } from './Icon.astro';
+
+const SOCIAL_ICON: Record<string, IconName> = {
+  GitHub: 'github',
+  RSS: 'rss',
+  Email: 'mail',
+};
+
+const isExternal = (url: string) => /^https?:\/\//i.test(url);
 ---
 
 <section class="hero">
+  <div class="hero-orb" aria-hidden="true"></div>
+  <div class="status-badge">
+    <span class="pulse-dot" aria-hidden="true"></span>
+    <span class="mono">{SITE.title} · {SITE.titleZh}</span>
+  </div>
   <p class="hello">你好，我是</p>
   <h1 class="hero-title">
     <span class="grad-text">{SITE.author}</span>
   </h1>
   <p class="tagline">{SITE.tagline}</p>
-  <div class="socials">
-    {SITE.socials.map((s) => (
-      <a href={s.url} class="pill">
-        {s.label} <span aria-hidden="true">↗</span>
-      </a>
-    ))}
+
+  <div class="cta-row">
+    <a href="/blog/" class="btn-primary">
+      <Icon name="book" size={16} />
+      <span>阅读博客</span>
+      <Icon name="arrow-right" size={15} class="cta-arrow" />
+    </a>
+    <a href="/projects/" class="btn-secondary">
+      <Icon name="layers" size={16} />
+      <span>浏览项目</span>
+    </a>
+  </div>
+
+  <div class="socials" aria-label="社交入口">
+    {SITE.socials.map((s) => {
+      const ext = isExternal(s.url);
+      const iconName = SOCIAL_ICON[s.label] ?? 'globe';
+      return (
+        <a
+          href={s.url}
+          class="pill"
+          target={ext ? '_blank' : undefined}
+          rel={ext ? 'noopener noreferrer' : undefined}
+        >
+          <Icon name={iconName} size={15} class="pill-icon" />
+          <span>{s.label}</span>
+          <Icon name="arrow-up-right" size={12} class="pill-arrow" />
+        </a>
+      );
+    })}
   </div>
 </section>
 
 <style>
   .hero {
-    padding: 84px 0 52px;
+    position: relative;
+    padding: 76px 0 48px;
     text-align: center;
+    overflow: visible;
+  }
+  .hero-orb {
+    position: absolute;
+    top: -12px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(560px, 92vw);
+    height: 220px;
+    background: radial-gradient(ellipse at center, rgba(99, 102, 241, 0.16), rgba(6, 182, 212, 0.06) 50%, transparent 74%);
+    filter: blur(28px);
+    pointer-events: none;
+    z-index: -1;
+  }
+  .status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 18px;
+    padding: 5px 14px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: color-mix(in srgb, var(--card) 82%, transparent);
+    backdrop-filter: blur(8px);
+    color: var(--muted);
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    box-shadow: var(--shadow);
   }
   .hello {
-    margin: 0 0 6px;
-    font-size: 18px;
+    margin: 0 0 4px;
+    font-size: 17px;
     color: var(--muted);
     letter-spacing: 0.02em;
   }
   .hero-title {
     margin: 0 0 14px;
-    font-size: clamp(38px, 7vw, 52px);
-    letter-spacing: -0.02em;
-    background: var(--grad-brand);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    -webkit-text-fill-color: transparent;
+    font-size: clamp(40px, 7.5vw, 58px);
+    letter-spacing: -0.025em;
+    line-height: 1.15;
   }
   .tagline {
-    margin: 0 auto 32px;
-    font-size: 18px;
+    margin: 0 auto 28px;
+    font-size: 17.5px;
     color: var(--muted);
-    max-width: 34em;
+    max-width: 36em;
+  }
+  .cta-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 12px;
+    margin-bottom: 22px;
+  }
+  .btn-primary,
+  .btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 22px;
+    border-radius: 999px;
+    font-size: 14.5px;
+    font-weight: 600;
+    transition: transform 0.2s var(--ease-spring), box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+  }
+  .btn-primary {
+    background: var(--grad-brand);
+    color: #fff;
+    box-shadow: 0 8px 22px -8px rgba(99, 102, 241, 0.55);
+  }
+  .btn-primary:hover {
+    color: #fff;
+    text-decoration: none;
+    transform: translateY(-2px);
+    box-shadow: 0 12px 28px -8px rgba(99, 102, 241, 0.65);
+  }
+  .btn-primary :global(.cta-arrow) {
+    transition: transform 0.2s var(--ease-spring);
+  }
+  .btn-primary:hover :global(.cta-arrow) {
+    transform: translateX(3px);
+  }
+  .btn-secondary {
+    background: var(--card);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow);
+  }
+  .btn-secondary:hover {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+    color: var(--accent);
+    text-decoration: none;
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-lift);
   }
   .socials {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
+    gap: 9px;
     justify-content: center;
   }
   .pill {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 8px 18px;
+    padding: 7px 14px;
     border-radius: 999px;
     border: 1px solid var(--border);
-    background: var(--card);
-    color: var(--fg);
-    font-size: 14px;
+    background: color-mix(in srgb, var(--card) 80%, transparent);
+    color: var(--muted-strong);
+    font-size: 13.5px;
     box-shadow: var(--shadow);
-    transition: border-color 0.2s, transform 0.2s, box-shadow 0.2s;
+    transition: border-color 0.2s, color 0.2s, transform 0.2s var(--ease-spring), box-shadow 0.2s;
   }
   .pill:hover {
-    border-color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+    color: var(--accent);
     text-decoration: none;
     transform: translateY(-2px);
     box-shadow: var(--shadow-lift);
   }
-  .pill span {
+  .pill :global(.pill-arrow) {
     color: var(--muted);
-    font-size: 12px;
+    opacity: 0.7;
+    transition: transform 0.2s var(--ease-spring), opacity 0.2s;
+  }
+  .pill:hover :global(.pill-arrow) {
+    opacity: 1;
+    transform: translate(1px, -1px);
   }
   @media (max-width: 640px) {
-    .hero { padding: 52px 0 36px; }
-    .tagline { font-size: 15.5px; margin-bottom: 24px; }
-    .pill { min-height: 44px; padding: 8px 16px; }
+    .hero { padding: 48px 0 34px; }
+    .tagline { font-size: 15.5px; margin-bottom: 22px; }
+    .pill { min-height: 40px; padding: 7px 14px; }
   }
 </style>

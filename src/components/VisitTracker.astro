@@ -7,84 +7,101 @@
 
 <script>
   (function () {
-    var LS_QUEUE = 'aura_visit_queue';
-    var LS_IP = 'aura_visitor_ip';
-    var MAX_QUEUE = 200;
+    const LS_QUEUE = 'aura_visit_queue';
+    const LS_IP = 'aura_visitor_ip';
+    const MAX_QUEUE = 200;
 
-    function readQueue() {
-      try { return JSON.parse(localStorage.getItem(LS_QUEUE) || '[]'); } catch (e) { return []; }
-    }
-    function writeQueue(q) {
-      try { localStorage.setItem(LS_QUEUE, JSON.stringify(q.slice(-MAX_QUEUE))); } catch (e) {}
-    }
-    function localISO(d) {
-      var off = -d.getTimezoneOffset();
-      var sign = off >= 0 ? '+' : '-';
-      var hh = String(Math.floor(Math.abs(off) / 60)).padStart(2, '0');
-      var mm = String(Math.abs(off) % 60).padStart(2, '0');
-      return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().replace('Z', sign + hh + ':' + mm);
-    }
-    function cachedIP() {
+    function readQueue(): Record<string, unknown>[] {
       try {
-        var c = JSON.parse(localStorage.getItem(LS_IP) || 'null');
-        if (c && c.ip && Date.now() - c.t < 864e5) return c.ip;
-      } catch (e) {}
+        const parsed = JSON.parse(localStorage.getItem(LS_QUEUE) || '[]');
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    }
+    function writeQueue(q: Record<string, unknown>[]) {
+      try { localStorage.setItem(LS_QUEUE, JSON.stringify(q.slice(-MAX_QUEUE))); } catch {}
+    }
+    function localISO(d: Date): string {
+      const off = -d.getTimezoneOffset();
+      const sign = off >= 0 ? '+' : '-';
+      const hh = String(Math.floor(Math.abs(off) / 60)).padStart(2, '0');
+      const mm = String(Math.abs(off) % 60).padStart(2, '0');
+      return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().replace('Z', `${sign}${hh}:${mm}`);
+    }
+    function cachedIP(): string {
+      try {
+        const c = JSON.parse(localStorage.getItem(LS_IP) || 'null');
+        if (c && c.ip && typeof c.t === 'number' && Date.now() - c.t < 864e5) return String(c.ip);
+      } catch {}
       return '-';
     }
-    function pageBytes() {
+    function getNavEntry(): PerformanceNavigationTiming | undefined {
       try {
-        var nav = performance.getEntriesByType('navigation')[0] as any;
-        return nav && nav.transferSize ? nav.transferSize : 0;
-      } catch (e) { return 0; }
+        return performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+      } catch {
+        return undefined;
+      }
+    }
+    function detectProtocol(nav?: PerformanceNavigationTiming): string {
+      const proto = nav?.nextHopProtocol?.toUpperCase();
+      if (proto === 'H3') return 'HTTP/3';
+      if (proto === 'H2') return 'HTTP/2';
+      return 'HTTP/1.1';
     }
     function baseEvent() {
+      const nav = getNavEntry();
       return {
         ip: cachedIP(),
         user: '-',
         time: localISO(new Date()),
         method: 'GET',
         url: location.pathname + location.search,
-        protocol: location.protocol === 'https:' ? 'HTTP/1.1' : 'HTTP/1.1',
+        protocol: detectProtocol(nav),
         status: 200,
-        bytes: pageBytes(),
+        bytes: nav && Number.isFinite(nav.transferSize) ? nav.transferSize : 0,
         referer: document.referrer || '-',
         ua: navigator.userAgent || '-',
       };
     }
 
     function collect() {
-      var queue = readQueue();
-      var evt = baseEvent();
+      const queue = readQueue();
+      const evt = baseEvent();
       queue.push(evt);
       writeQueue(queue);
-      // 复用 VisitorStats 的多源公网 IP 获取（共享 Promise + 24h 缓存），异步补写到最新一条事件
-      if (typeof window['__auraGetIP'] === 'function') {
-        window['__auraGetIP']().then(function (ip) {
+
+      const win = window as unknown as Record<string, unknown>;
+      if (typeof win.__auraGetIP === 'function') {
+        (win.__auraGetIP as () => Promise<string | null>)().then((ip) => {
           if (!ip) return;
-          var q = readQueue();
-          var last = q[q.length - 1];
+          const q = readQueue();
+          const last = q[q.length - 1];
           if (last && last.time === evt.time) {
             last.ip = ip;
             writeQueue(q);
           }
-        }).catch(function () {});
+        }).catch(() => {});
       }
     }
 
-    if (document.visibilityState === 'visible') collect();
-    else document.addEventListener('visibilitychange', function onVis() {
-      if (document.visibilityState === 'visible') {
-        document.removeEventListener('visibilitychange', onVis);
-        collect();
-      }
-    });
+    if (document.visibilityState === 'visible') {
+      collect();
+    } else {
+      document.addEventListener('visibilitychange', function onVis() {
+        if (document.visibilityState === 'visible') {
+          document.removeEventListener('visibilitychange', onVis);
+          collect();
+        }
+      });
+    }
 
-    window['__auraVisitQueue'] = {
+    (window as unknown as Record<string, unknown>).__auraVisitQueue = {
       read: readQueue,
-      clear: function () { localStorage.removeItem(LS_QUEUE); },
-      drain: function () {
-        var q = readQueue();
-        localStorage.removeItem(LS_QUEUE);
+      clear: () => { try { localStorage.removeItem(LS_QUEUE); } catch {} },
+      drain: () => {
+        const q = readQueue();
+        try { localStorage.removeItem(LS_QUEUE); } catch {}
         return q;
       },
     };

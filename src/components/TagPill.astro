@@ -6,10 +6,11 @@ interface Props {
 
 const { label, href } = Astro.props;
 const inner = `#${label}`;
+const safeHref = href ? href.replace(`/tags/${label}/`, `/tags/${encodeURIComponent(label)}/`) : undefined;
 ---
 
-{href ? (
-  <a href={href} class="pill">{inner}</a>
+{safeHref ? (
+  <a href={safeHref} class="pill">{inner}</a>
 ) : (
   <span class="pill">{inner}</span>
 )}
@@ -17,15 +18,17 @@ const inner = `#${label}`;
 <style>
   .pill {
     display: inline-block;
-    font-size: 13px;
+    font-size: 12.5px;
     padding: 3px 12px;
     border-radius: 999px;
     background: var(--tag-bg);
     color: var(--tag-fg);
-    transition: background 0.15s, color 0.15s;
+    border: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
   }
   a.pill:hover {
     background: var(--accent-weak);
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
     color: var(--accent);
     text-decoration: none;
   }

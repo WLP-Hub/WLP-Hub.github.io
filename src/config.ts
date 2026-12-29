@@ -14,6 +14,7 @@ export const SITE = {
   nav: [
     { label: '博客', path: '/blog/' },
     { label: '项目', path: '/projects/' },
+    { label: '工具', path: '/tools/' },
     { label: '近况', path: '/now/' },
     { label: '友链', path: '/links/' },
     { label: '关于', path: '/about/' },

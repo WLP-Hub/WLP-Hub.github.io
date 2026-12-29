@@ -1,44 +1,94 @@
 ---
 import { SITE } from '../config';
+import Icon, { type IconName } from './Icon.astro';
+import ThemeToggle from './ThemeToggle.astro';
 
 const { pathname } = Astro.url;
-const isActive = (path: string) => pathname === path || pathname === path.replace(/\/$/, '');
+
+const NAV_ICON: Record<string, IconName> = {
+  '/blog/': 'book',
+  '/projects/': 'layers',
+  '/tools/': 'wrench',
+  '/now/': 'clock',
+  '/links/': 'link',
+  '/about/': 'user',
+};
+
+/**
+ * 导航高亮判定：
+ * - 首页仅精确匹配 `/`
+ * - 其他栏目支持子路由前缀匹配（例如 `/blog/xxx/` 高亮「博客」）
+ */
+const isActive = (path: string): boolean => {
+  if (path === '/') return pathname === '/';
+  const normalized = path.endsWith('/') ? path : `${path}/`;
+  return pathname === normalized || pathname === normalized.slice(0, -1) || pathname.startsWith(normalized);
+};
 ---
 
 <header class="nav-wrap">
   <div class="container nav-inner">
     <a href="/" class="brand" aria-label={`${SITE.title} 首页`}>
-      <svg width="26" height="26" viewBox="0 0 64 64" aria-hidden="true">
+      <svg class="brand-mark" width="28" height="28" viewBox="0 0 64 64" aria-hidden="true">
         <defs>
           <linearGradient id="aura-nav" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stop-color="#6366f1" />
-            <stop offset="0.5" stop-color="#8b5cf6" />
-            <stop offset="1" stop-color="#06b6d4" />
+            <stop offset="0" stop-color="#818cf8" />
+            <stop offset="0.52" stop-color="#a78bfa" />
+            <stop offset="1" stop-color="#22d3ee" />
           </linearGradient>
+          <radialGradient id="aura-nav-glow" cx="50%" cy="50%" r="50%">
+            <stop offset="0" stop-color="#22d3ee" stop-opacity="0.7" />
+            <stop offset="1" stop-color="#22d3ee" stop-opacity="0" />
+          </radialGradient>
         </defs>
-        <circle cx="32" cy="32" r="19" fill="none" stroke="url(#aura-nav)" stroke-width="5"
-          stroke-linecap="round" stroke-dasharray="88 32" transform="rotate(-55 32 32)" />
-        <circle cx="32" cy="32" r="6" fill="#06b6d4" />
+        <circle cx="32" cy="32" r="24" fill="none" stroke="url(#aura-nav)" stroke-opacity="0.25" stroke-width="2" stroke-dasharray="6 6" />
+        <circle cx="32" cy="32" r="18" fill="none" stroke="url(#aura-nav)" stroke-width="5"
+          stroke-linecap="round" stroke-dasharray="84 30" transform="rotate(-55 32 32)" />
+        <circle cx="32" cy="32" r="11" fill="url(#aura-nav-glow)" />
+        <circle cx="32" cy="32" r="5" fill="#22d3ee" />
+        <circle cx="49" cy="24" r="2.8" fill="#818cf8" />
       </svg>
       <span class="brand-name">AURA <span class="grad-text">NODE</span></span>
     </a>
 
-    <button id="nav-toggle" class="nav-toggle" type="button"
-      aria-label="展开导航菜单" aria-expanded="false" aria-controls="primary-nav">
-      <span class="bar"></span><span class="bar"></span><span class="bar"></span>
-    </button>
+    <div class="nav-actions">
+      <button type="button" class="cmd-trigger" data-open-cmd aria-label="打开全站搜索命令面板" title="搜索 (Ctrl+K / ⌘K)">
+        <Icon name="search" size={14} />
+        <kbd class="mono">⌘K</kbd>
+      </button>
+      <ThemeToggle />
+      <button id="nav-toggle" class="nav-toggle" type="button"
+        aria-label="展开导航菜单" aria-expanded="false" aria-controls="primary-nav">
+        <span class="bar"></span><span class="bar"></span><span class="bar"></span>
+      </button>
+    </div>
 
     <nav id="primary-nav" aria-label="主导航">
       <ul>
-        <li><a href="/" class={pathname === '/' ? 'active' : ''} aria-current={pathname === '/' ? 'page' : undefined}>首页</a></li>
-        {SITE.nav.map((item) => (
-          <li>
-            <a href={item.path} class={isActive(item.path) ? 'active' : ''}
-              aria-current={isActive(item.path) ? 'page' : undefined}>{item.label}</a>
-          </li>
-        ))}
         <li>
-          <a href="/admin/" class="admin-link" title="管理后台" aria-label="管理后台">⌘ <span class="admin-text">后台</span></a>
+          <a href="/" class={isActive('/') ? 'active' : ''} aria-current={isActive('/') ? 'page' : undefined}>
+            <Icon name="home" size={14} class="nav-icon" />
+            <span>首页</span>
+          </a>
+        </li>
+        {SITE.nav.map((item) => {
+          const active = isActive(item.path);
+          const icon = NAV_ICON[item.path] ?? 'compass';
+          return (
+            <li>
+              <a href={item.path} class={active ? 'active' : ''}
+                aria-current={active ? 'page' : undefined}>
+                <Icon name={icon} size={14} class="nav-icon" />
+                <span>{item.label}</span>
+              </a>
+            </li>
+          );
+        })}
+        <li>
+          <a href="/admin/" class={`admin-link ${isActive('/admin/') ? 'active' : ''}`} title="管理后台" aria-label="管理后台">
+            <Icon name="terminal" size={14} />
+            <span class="admin-text">后台</span>
+          </a>
         </li>
       </ul>
     </nav>
@@ -50,9 +100,9 @@ const isActive = (path: string) => pathname === path || pathname === path.replac
     position: sticky;
     top: 0;
     z-index: 50;
-    background: color-mix(in srgb, var(--bg) 88%, transparent);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
     border-bottom: 1px solid var(--border);
   }
   .nav-inner {
@@ -71,16 +121,52 @@ const isActive = (path: string) => pathname === path || pathname === path.replac
     color: var(--fg);
     font-weight: 700;
     font-size: 16px;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.05em;
     min-height: 44px;
   }
   .brand:hover { text-decoration: none; }
-  .brand-name .grad-text {
-    background: var(--grad-brand);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    -webkit-text-fill-color: transparent;
+  .brand-mark {
+    transition: transform 0.5s var(--ease-spring);
+  }
+  .brand:hover .brand-mark {
+    transform: rotate(38deg) scale(1.06);
+  }
+  .nav-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    order: 3;
+  }
+  .cmd-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: color-mix(in srgb, var(--card) 80%, transparent);
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 12px;
+    transition: color 0.16s, border-color 0.16s, background 0.16s, box-shadow 0.2s;
+  }
+  .cmd-trigger:hover {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+    background: var(--card);
+    box-shadow: var(--shadow);
+  }
+  .cmd-trigger kbd {
+    font-size: 10.5px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--tag-bg);
+    color: var(--muted);
+    border: 1px solid var(--border);
+  }
+  nav {
+    order: 2;
   }
   .nav-toggle {
     display: none;
@@ -120,43 +206,53 @@ const isActive = (path: string) => pathname === path || pathname === path.replac
   nav a {
     display: inline-flex;
     align-items: center;
-    min-height: 40px;
-    padding: 6px 14px;
+    gap: 6px;
+    min-height: 38px;
+    padding: 6px 13px;
     border-radius: 999px;
     font-size: 14px;
     color: var(--muted);
-    transition: color 0.15s, background 0.15s;
+    transition: color 0.16s, background 0.16s, border-color 0.16s, box-shadow 0.2s;
+  }
+  nav a :global(.nav-icon) {
+    opacity: 0.72;
+    transition: opacity 0.16s;
   }
   nav a:hover {
     color: var(--fg);
     text-decoration: none;
     background: var(--tag-bg);
   }
+  nav a:hover :global(.nav-icon),
+  nav a.active :global(.nav-icon) {
+    opacity: 1;
+  }
   nav a.active {
-    color: var(--fg);
+    color: var(--accent);
     background: var(--accent-weak);
     font-weight: 600;
   }
   nav .admin-link {
     color: var(--muted);
-    padding: 6px 12px;
+    padding: 6px 11px;
     border: 1px solid var(--border);
     border-radius: 999px;
-    margin-left: 6px;
-    transition: all 0.2s;
+    margin-left: 8px;
+    background: color-mix(in srgb, var(--card) 75%, transparent);
   }
   nav .admin-link:hover {
     color: var(--accent);
-    border-color: var(--accent);
-    text-decoration: none;
-    box-shadow: var(--shadow-lift);
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+    background: var(--card);
+    box-shadow: var(--shadow);
   }
   .admin-text { display: none; }
 
-  /* 平板与手机：汉堡菜单 + 下拉面板，触摸目标 >= 44px */
   @media (max-width: 860px) {
     .nav-inner { padding: 0 18px; }
     .nav-toggle { display: flex; }
+    .cmd-trigger kbd { display: none; }
+    .cmd-trigger { width: 36px; padding: 0; justify-content: center; }
     .admin-text { display: inline; }
     nav {
       display: none;
@@ -182,9 +278,11 @@ const isActive = (path: string) => pathname === path || pathname === path.replac
       padding: 10px 16px;
       border-radius: var(--radius-md);
       font-size: 15px;
+      gap: 10px;
     }
     nav .admin-link {
       margin-left: 0;
+      margin-top: 4px;
       justify-content: center;
     }
   }
@@ -200,27 +298,27 @@ const isActive = (path: string) => pathname === path || pathname === path.replac
     if (!toggle || !nav) return;
 
     function setOpen(open: boolean) {
-      toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-      toggle.setAttribute('aria-label', open ? '收起导航菜单' : '展开导航菜单');
-      nav.classList.toggle('open', open);
+      toggle!.setAttribute('aria-expanded', open ? 'true' : 'false');
+      toggle!.setAttribute('aria-label', open ? '收起导航菜单' : '展开导航菜单');
+      nav!.classList.toggle('open', open);
     }
-    toggle.addEventListener('click', function () {
+    toggle.addEventListener('click', () => {
       setOpen(toggle.getAttribute('aria-expanded') !== 'true');
     });
-    nav.addEventListener('click', function (e) {
-      if ((e.target as HTMLElement).closest('a')) setOpen(false);
+    nav.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement | null)?.closest('a')) setOpen(false);
     });
-    document.addEventListener('keydown', function (e) {
+    document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
         setOpen(false);
         toggle.focus();
       }
     });
-    document.addEventListener('click', function (e) {
+    document.addEventListener('click', (e) => {
       if (toggle.getAttribute('aria-expanded') === 'true' &&
-        !(e.target as HTMLElement).closest('.nav-wrap')) setOpen(false);
+        !(e.target as HTMLElement | null)?.closest('.nav-wrap')) setOpen(false);
     });
-    window.addEventListener('resize', function () {
+    window.addEventListener('resize', () => {
       if (window.innerWidth > 860) setOpen(false);
     });
   })();

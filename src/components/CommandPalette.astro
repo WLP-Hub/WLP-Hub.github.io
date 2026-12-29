@@ -1,0 +1,359 @@
+---
+import { getCollection } from 'astro:content';
+import Icon from './Icon.astro';
+
+/**
+ * 全站命令面板（Ctrl+K / Cmd+K）
+ * 构建期将页面、博客、项目、标签全部序列化进 DOM，零网络延迟、零外部依赖
+ */
+const now = new Date();
+const posts = (await getCollection('blog'))
+  .filter((p) => !p.data.draft && p.data.pubDate <= now)
+  .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
+
+const projects = (await getCollection('projects'))
+  .sort((a, b) => a.data.order - b.data.order);
+
+const tagCounts = new Map<string, number>();
+posts.forEach((p) => p.data.tags.forEach((t) => tagCounts.set(t, (tagCounts.get(t) || 0) + 1)));
+const tags = [...tagCounts.entries()].sort((a, b) => b[1] - a[1]);
+
+interface CmdItem {
+  group: '导航' | '项目' | '博客' | '标签';
+  title: string;
+  subtitle?: string;
+  href: string;
+  keywords: string;
+}
+
+const items: CmdItem[] = [
+  { group: '导航', title: '首页', subtitle: 'AURA NODE 门户总览', href: '/', keywords: 'home index shouye' },
+  { group: '导航', title: '博客', subtitle: `共 ${posts.length} 篇文章`, href: '/blog/', keywords: 'blog posts wenzhang' },
+  { group: '导航', title: '项目', subtitle: `共 ${projects.length} 个项目`, href: '/projects/', keywords: 'projects xiangmu' },
+  { group: '导航', title: 'SRE 工具箱', subtitle: 'CIDR / Cron / Base64 / JSON', href: '/tools/', keywords: 'tools cidr cron json base64 gongju' },
+  { group: '导航', title: '近况', subtitle: '当下在做什么', href: '/now/', keywords: 'now jinkuang' },
+  { group: '导航', title: '友链', subtitle: '常看的技术博客与工具', href: '/links/', keywords: 'links youlian' },
+  { group: '导航', title: '关于', subtitle: '站点与作者信息', href: '/about/', keywords: 'about guanyu' },
+  { group: '导航', title: '管理后台', subtitle: '内容管理与日志审计', href: '/admin/', keywords: 'admin houtai' },
+  ...projects.map((p) => ({
+    group: '项目' as const,
+    title: p.data.name,
+    subtitle: p.data.description,
+    href: `/projects/${p.id}/`,
+    keywords: `${p.data.name} ${p.data.description} ${p.data.tech.join(' ')}`,
+  })),
+  ...posts.map((p) => ({
+    group: '博客' as const,
+    title: p.data.title,
+    subtitle: `${p.data.pubDate.toISOString().slice(0, 10)} · ${p.data.tags.join(' / ')}`,
+    href: `/blog/${p.id}/`,
+    keywords: `${p.data.title} ${p.data.description} ${p.data.tags.join(' ')}`,
+  })),
+  ...tags.map(([tag, count]) => ({
+    group: '标签' as const,
+    title: `#${tag}`,
+    subtitle: `${count} 篇文章`,
+    href: `/tags/${encodeURIComponent(tag)}/`,
+    keywords: `${tag} tag biaoqian`,
+  })),
+];
+---
+
+<div id="cmd-palette" class="cmd-backdrop" hidden role="dialog" aria-modal="true" aria-label="全站命令面板" data-items={JSON.stringify(items)}>
+  <div class="cmd-panel">
+    <div class="cmd-head">
+      <Icon name="search" size={16} class="cmd-search-icon" />
+      <input
+        type="text"
+        id="cmd-input"
+        placeholder="搜索页面、文章、项目、标签或工具…"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <kbd class="cmd-esc mono">Esc</kbd>
+    </div>
+    <ul id="cmd-list" class="cmd-list" role="listbox"></ul>
+    <div id="cmd-empty" class="cmd-empty" hidden>没有找到匹配项，换个关键词试试</div>
+    <div class="cmd-foot">
+      <span><kbd class="mono">↑↓</kbd> 选择</span>
+      <span><kbd class="mono">Enter</kbd> 跳转</span>
+      <span><kbd class="mono">Esc</kbd> 关闭</span>
+    </div>
+  </div>
+</div>
+
+<style>
+  .cmd-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 260;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: min(12vh, 96px) 16px 24px;
+    background: rgba(9, 9, 16, 0.56);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+  .cmd-backdrop[hidden] {
+    display: none;
+  }
+  .cmd-panel {
+    width: min(620px, 100%);
+    max-height: min(74vh, 560px);
+    display: flex;
+    flex-direction: column;
+    background: var(--card);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 24px 64px -16px rgba(0, 0, 0, 0.48);
+    overflow: hidden;
+    animation: cmd-in 0.16s var(--ease-spring);
+  }
+  @keyframes cmd-in {
+    from { opacity: 0; transform: translateY(-10px) scale(0.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .cmd-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .cmd-head :global(.cmd-search-icon) {
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+  #cmd-input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--fg);
+    font-size: 15px;
+    font-family: var(--font-sans);
+  }
+  #cmd-input::placeholder {
+    color: var(--muted);
+  }
+  .cmd-esc,
+  .cmd-foot kbd {
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: var(--tag-bg);
+    color: var(--muted);
+  }
+  .cmd-list {
+    list-style: none;
+    margin: 0;
+    padding: 6px;
+    overflow-y: auto;
+    flex: 1;
+  }
+  :global(.cmd-item) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    cursor: pointer;
+    transition: background 0.12s;
+  }
+  :global(.cmd-item:hover),
+  :global(.cmd-item.active) {
+    background: var(--accent-weak);
+  }
+  :global(.cmd-item-main) {
+    min-width: 0;
+    flex: 1;
+  }
+  :global(.cmd-item-title) {
+    display: block;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--fg);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :global(.cmd-item.active .cmd-item-title) {
+    color: var(--accent);
+  }
+  :global(.cmd-item-sub) {
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :global(.cmd-item-group) {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--tag-bg);
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+  .cmd-empty {
+    padding: 36px 16px;
+    text-align: center;
+    color: var(--muted);
+    font-size: 13.5px;
+  }
+  .cmd-foot {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 8px 16px;
+    border-top: 1px solid var(--border);
+    background: color-mix(in srgb, var(--tag-bg) 50%, transparent);
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+</style>
+
+<script>
+  (function () {
+    const backdrop = document.getElementById('cmd-palette');
+    const input = document.getElementById('cmd-input') as HTMLInputElement | null;
+    const list = document.getElementById('cmd-list');
+    const empty = document.getElementById('cmd-empty');
+    if (!backdrop || !input || !list || !empty) return;
+
+    interface CmdItem {
+      group: string;
+      title: string;
+      subtitle?: string;
+      href: string;
+      keywords: string;
+    }
+
+    let items: CmdItem[] = [];
+    try {
+      const parsed = JSON.parse(backdrop.dataset.items || '[]');
+      if (Array.isArray(parsed)) items = parsed;
+    } catch {
+      items = [];
+    }
+
+    let filtered: CmdItem[] = [];
+    let activeIdx = 0;
+
+    function render(query: string) {
+      const q = query.trim().toLowerCase();
+      filtered = q
+        ? items.filter((it) => `${it.title} ${it.subtitle || ''} ${it.keywords} ${it.group}`.toLowerCase().includes(q))
+        : items.slice(0, 14);
+      activeIdx = 0;
+      list!.innerHTML = '';
+
+      if (filtered.length === 0) {
+        empty!.hidden = false;
+        return;
+      }
+      empty!.hidden = true;
+
+      filtered.forEach((item, idx) => {
+        const li = document.createElement('li');
+        li.className = idx === activeIdx ? 'cmd-item active' : 'cmd-item';
+        li.setAttribute('role', 'option');
+        li.setAttribute('aria-selected', idx === activeIdx ? 'true' : 'false');
+
+        const main = document.createElement('div');
+        main.className = 'cmd-item-main';
+        const title = document.createElement('span');
+        title.className = 'cmd-item-title';
+        title.textContent = item.title;
+        main.appendChild(title);
+
+        if (item.subtitle) {
+          const sub = document.createElement('span');
+          sub.className = 'cmd-item-sub';
+          sub.textContent = item.subtitle;
+          main.appendChild(sub);
+        }
+
+        const badge = document.createElement('span');
+        badge.className = 'cmd-item-group';
+        badge.textContent = item.group;
+
+        li.appendChild(main);
+        li.appendChild(badge);
+        li.addEventListener('mouseenter', () => setActive(idx));
+        li.addEventListener('click', () => {
+          close();
+          window.location.href = item.href;
+        });
+        list!.appendChild(li);
+      });
+    }
+
+    function setActive(idx: number) {
+      const nodes = list!.querySelectorAll('.cmd-item');
+      if (!nodes.length) return;
+      activeIdx = (idx + nodes.length) % nodes.length;
+      nodes.forEach((n, i) => {
+        const isAct = i === activeIdx;
+        n.classList.toggle('active', isAct);
+        n.setAttribute('aria-selected', isAct ? 'true' : 'false');
+        if (isAct) n.scrollIntoView({ block: 'nearest' });
+      });
+    }
+
+    function open() {
+      backdrop!.hidden = false;
+      document.body.style.overflow = 'hidden';
+      input!.value = '';
+      render('');
+      window.setTimeout(() => input!.focus(), 10);
+    }
+
+    function close() {
+      backdrop!.hidden = true;
+      document.body.style.overflow = '';
+    }
+
+    // 暴露全局触发器供导航栏按钮调用
+    (window as unknown as Record<string, unknown>).__auraOpenCmd = open;
+
+    document.querySelectorAll('[data-open-cmd]').forEach((el) => {
+      el.addEventListener('click', open);
+    });
+
+    backdrop.addEventListener('click', (e) => {
+      if (e.target === backdrop) close();
+    });
+
+    input.addEventListener('input', () => render(input.value));
+
+    document.addEventListener('keydown', (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (backdrop.hidden) open();
+        else close();
+        return;
+      }
+      if (backdrop.hidden) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setActive(activeIdx + 1);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setActive(activeIdx - 1);
+      } else if (e.key === 'Enter' && filtered[activeIdx]) {
+        e.preventDefault();
+        close();
+        window.location.href = filtered[activeIdx].href;
+      }
+    });
+  })();
+</script>

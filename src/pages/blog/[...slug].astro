@@ -2,16 +2,36 @@
 import { getCollection, render } from 'astro:content';
 import Base from '../../layouts/Base.astro';
 import TagPill from '../../components/TagPill.astro';
+import Icon from '../../components/Icon.astro';
 
 export async function getStaticPaths() {
-  const posts = (await getCollection('blog')).filter((post) => !post.data.draft);
-  return posts.map((post) => ({
-    params: { slug: post.id },
-    props: { post },
-  }));
+  const now = new Date();
+  const posts = (await getCollection('blog'))
+    .filter((post) => !post.data.draft && post.data.pubDate <= now)
+    .sort((a, b) => b.data.pubDate.valueOf() - a.data.pubDate.valueOf());
+
+  return posts.map((post, idx) => {
+    const prevPost = posts[idx + 1] ?? null; // 更早发布
+    const nextPost = posts[idx - 1] ?? null; // 较新发布
+    const related = posts
+      .filter((p) => p.id !== post.id)
+      .map((p) => ({
+        post: p,
+        score: p.data.tags.filter((t) => post.data.tags.includes(t)).length,
+      }))
+      .filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score || b.post.data.pubDate.valueOf() - a.post.data.pubDate.valueOf())
+      .slice(0, 3)
+      .map((item) => item.post);
+
+    return {
+      params: { slug: post.id },
+      props: { post, prevPost, nextPost, related },
+    };
+  });
 }
 
-const { post } = Astro.props;
+const { post, prevPost, nextPost, related } = Astro.props;
 const { Content, headings } = await render(post);
 const fmt = (d: Date) => d.toISOString().slice(0, 10);
 const readMinutes = Math.max(1, Math.ceil((post.body?.length || 0) / 500));
@@ -35,6 +55,7 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
       <header class="head">
         <h1>{post.data.title}</h1>
         <p class="meta mono">
+          <Icon name="calendar" size={13} class="meta-icon" />
           <time datetime={post.data.pubDate.toISOString()}>{fmt(post.data.pubDate)}</time>
           <span> · 约 {readMinutes} 分钟</span>
           {post.data.updatedDate && (
@@ -52,8 +73,46 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
       <div class="prose">
         <Content />
       </div>
+
+      {(prevPost || nextPost) && (
+        <nav class="post-pager" aria-label="相邻文章">
+          {prevPost ? (
+            <a href={`/blog/${prevPost.id}/`} class="pager-card">
+              <span class="pager-label"><Icon name="arrow-left" size={13} /> 上一篇</span>
+              <span class="pager-title">{prevPost.data.title}</span>
+            </a>
+          ) : <div />}
+          {nextPost && (
+            <a href={`/blog/${nextPost.id}/`} class="pager-card next">
+              <span class="pager-label">下一篇 <Icon name="arrow-right" size={13} /></span>
+              <span class="pager-title">{nextPost.data.title}</span>
+            </a>
+          )}
+        </nav>
+      )}
+
+      {related.length > 0 && (
+        <section class="related-section" aria-label="相关推荐">
+          <h2>
+            <Icon name="sparkles" size={16} class="rel-icon" />
+            <span>相关文章</span>
+          </h2>
+          <div class="related-grid">
+            {related.map((r) => (
+              <a href={`/blog/${r.id}/`} class="related-card">
+                <span class="rel-title">{r.data.title}</span>
+                <span class="rel-meta mono">{fmt(r.data.pubDate)}</span>
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
+
       <footer class="foot">
-        <a href="/blog/">← 返回博客列表</a>
+        <a href="/blog/" class="back-blog">
+          <Icon name="arrow-left" size={14} />
+          <span>返回博客列表</span>
+        </a>
       </footer>
     </div>
 
@@ -96,20 +155,8 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
     border-radius: var(--radius-md);
     font-size: 13.5px;
   }
-  .toc-mobile summary {
-    cursor: pointer;
-    font-weight: 600;
-    color: var(--fg);
-    min-height: 32px;
-  }
-  .toc-mobile nav {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    margin-top: 10px;
-    max-height: 45dvh;
-    overflow-y: auto;
-  }
+  .toc-mobile summary { cursor: pointer; font-weight: 600; color: var(--fg); min-height: 32px; }
+  .toc-mobile nav { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; max-height: 45dvh; overflow-y: auto; }
   .toc-mobile a { color: var(--muted); padding: 4px 0; }
   .toc-mobile a.toc-l3 { padding-left: 16px; font-size: 12.5px; }
   .toc-mobile a:hover { color: var(--accent); text-decoration: none; }
@@ -121,17 +168,99 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
     padding-top: 48px;
   }
   .head { border-bottom: 1px solid var(--border); margin-bottom: 12px; }
-  h1 {
-    margin: 0 0 10px;
-    font-size: clamp(26px, 4.5vw, 34px);
-    letter-spacing: -0.015em;
+  h1 { margin: 0 0 10px; font-size: clamp(26px, 4.5vw, 34px); letter-spacing: -0.015em; }
+  .meta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    margin: 0 0 12px;
+    font-size: 13px;
+    color: var(--muted);
   }
-  .meta { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
-  .tags {
-    display: flex; flex-wrap: wrap; gap: 8px;
-    list-style: none; margin: 0 0 18px; padding: 0;
+  .meta :global(.meta-icon) { opacity: 0.72; }
+  .tags { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0 0 18px; padding: 0; }
+
+  .post-pager {
+    max-width: var(--prose-max);
+    margin: 40px auto 0;
+    padding-top: 24px;
+    border-top: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
   }
-  .foot { margin: 40px 0 32px; font-size: 14px; }
+  .pager-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px 16px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow);
+    color: var(--fg);
+    transition: border-color 0.2s, transform 0.2s var(--ease-spring), box-shadow 0.2s;
+  }
+  .pager-card:hover {
+    text-decoration: none;
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-lift);
+  }
+  .pager-card.next { text-align: right; align-items: flex-end; }
+  .pager-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .pager-title {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .related-section {
+    max-width: var(--prose-max);
+    margin: 30px auto 0;
+  }
+  .related-section h2 {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0 0 12px;
+    font-size: 16px;
+  }
+  .related-section h2 :global(.rel-icon) { color: var(--accent); }
+  .related-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 10px;
+  }
+  .related-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px 14px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--fg);
+    transition: border-color 0.2s, transform 0.2s var(--ease-spring);
+  }
+  .related-card:hover {
+    text-decoration: none;
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    transform: translateY(-2px);
+  }
+  .rel-title { font-size: 13.5px; font-weight: 600; line-height: 1.45; }
+  .rel-meta { font-size: 11.5px; color: var(--muted); margin-top: auto; }
+
+  .foot { max-width: var(--prose-max); margin: 32px auto 32px; font-size: 14px; }
+  .back-blog { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+  .back-blog:hover { color: var(--accent); text-decoration: none; }
 
   .post-toc {
     position: sticky;
@@ -145,69 +274,127 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
     border-radius: var(--radius-lg);
     font-size: 13px;
   }
-  .toc-title {
-    margin: 0 0 8px;
-    font-weight: 600;
-    color: var(--muted);
-    font-size: 12px;
-    letter-spacing: 0.08em;
-  }
+  .toc-title { margin: 0 0 8px; font-weight: 600; color: var(--muted); font-size: 12px; letter-spacing: 0.08em; }
   #toc-nav { display: flex; flex-direction: column; gap: 4px; }
-  #toc-nav a {
-    color: var(--muted);
-    padding: 3px 0 3px 10px;
-    border-left: 2px solid var(--border);
-    transition: color 0.15s, border-color 0.15s;
-  }
+  #toc-nav a { color: var(--muted); padding: 3px 0 3px 10px; border-left: 2px solid var(--border); transition: color 0.15s, border-color 0.15s; }
   #toc-nav a:hover { color: var(--accent); text-decoration: none; }
   #toc-nav a.toc-l3 { padding-left: 22px; font-size: 12.5px; }
-  #toc-nav a.active {
-    color: var(--accent);
-    border-left-color: var(--accent);
-    font-weight: 600;
-  }
+  #toc-nav a.active { color: var(--accent); border-left-color: var(--accent); font-weight: 600; }
+
   @media (max-width: 900px) {
     .post-layout { grid-template-columns: minmax(0, 1fr); gap: 0; padding-top: 20px; }
     .post-toc { display: none; }
     .toc-mobile { display: block; }
     .reading-progress { top: 0; }
   }
+  @media (max-width: 600px) {
+    .post-pager { grid-template-columns: 1fr; }
+    .pager-card.next { text-align: left; align-items: flex-start; }
+  }
   @media (max-width: 480px) {
     .head h1 { font-size: 24px; }
-    .foot { margin: 28px 0 24px; }
+    .foot { margin: 28px auto 24px; }
   }
 </style>
 
 <script>
-  // 阅读进度条 + TOC 当前节高亮（IntersectionObserver，零框架）
+  // 阅读进度条 + TOC 高亮 + 代码块语言角标与一键复制（零框架）
   (function () {
-    var bar = document.getElementById('read-progress-bar');
+    const bar = document.getElementById('read-progress-bar');
     if (bar) {
-      var update = function () {
-        var h = document.documentElement;
-        var p = (h.scrollTop) / (h.scrollHeight - h.clientHeight || 1);
-        bar.style.width = Math.min(100, p * 100).toFixed(1) + '%';
+      const update = () => {
+        const h = document.documentElement;
+        const p = h.scrollTop / (h.scrollHeight - h.clientHeight || 1);
+        bar.style.width = `${Math.min(100, Math.max(0, p * 100)).toFixed(1)}%`;
       };
       window.addEventListener('scroll', update, { passive: true });
       update();
     }
-    var links = Array.from(document.querySelectorAll('#toc-nav a')) as any[];
-    if (links.length) {
-      var byId: Record<string, any> = {};
-      links.forEach(function (l) {
-        var el = document.getElementById(l.dataset.target);
-        if (el) byId[l.dataset.target] = { link: l, el: el };
-      });
-      var observer = new IntersectionObserver(function (entries) {
-        entries.forEach(function (e) {
-          if (e.isIntersecting) {
-            links.forEach(function (l) { l.classList.remove('active'); });
-            var hit = byId[e.target.id];
-            if (hit) hit.link.classList.add('active');
+
+    const COPY_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
+    const CHECK_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+
+    document.querySelectorAll('.prose pre').forEach((pre) => {
+      if (pre.parentElement?.classList.contains('code-block-wrap')) return;
+      const code = pre.querySelector('code');
+      const rawLang =
+        pre.getAttribute('data-language') ||
+        (code?.className.match(/language-([\w+-]+)/)?.[1] ?? '');
+      const lang = rawLang && rawLang !== 'plaintext' ? rawLang : 'text';
+
+      const wrap = document.createElement('div');
+      wrap.className = 'code-block-wrap';
+
+      const toolbar = document.createElement('div');
+      toolbar.className = 'code-toolbar';
+
+      const langEl = document.createElement('span');
+      langEl.className = 'code-lang';
+      langEl.textContent = lang;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'code-copy-btn';
+      btn.setAttribute('aria-label', '复制代码');
+      btn.innerHTML = `${COPY_ICON}<span>复制</span>`;
+
+      btn.addEventListener('click', async () => {
+        const text = code?.textContent ?? pre.textContent ?? '';
+        try {
+          await navigator.clipboard.writeText(text);
+        } catch {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand('copy');
+          } catch {
+            ta.remove();
+            btn.textContent = '复制失败';
+            window.setTimeout(() => { btn.innerHTML = `${COPY_ICON}<span>复制</span>`; }, 1800);
+            return;
           }
-        });
-      }, { rootMargin: '-80px 0px -70% 0px' });
-      Object.values(byId).forEach(function (v) { observer.observe(v.el); });
+          ta.remove();
+        }
+        btn.classList.add('copied');
+        btn.innerHTML = `${CHECK_ICON}<span>已复制</span>`;
+        window.setTimeout(() => {
+          btn.classList.remove('copied');
+          btn.innerHTML = `${COPY_ICON}<span>复制</span>`;
+        }, 1800);
+      });
+
+      toolbar.appendChild(langEl);
+      toolbar.appendChild(btn);
+      pre.parentNode?.insertBefore(wrap, pre);
+      wrap.appendChild(toolbar);
+      wrap.appendChild(pre);
+    });
+
+    const links = Array.from(document.querySelectorAll('#toc-nav a')) as HTMLAnchorElement[];
+    if (links.length) {
+      const byId: Record<string, { link: HTMLAnchorElement; el: HTMLElement }> = {};
+      links.forEach((l) => {
+        const id = l.dataset.target;
+        const el = id ? document.getElementById(id) : null;
+        if (id && el) byId[id] = { link: l, el };
+      });
+      const observer = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((e) => {
+            if (e.isIntersecting) {
+              links.forEach((l) => l.classList.remove('active'));
+              const hit = byId[e.target.id];
+              if (hit) hit.link.classList.add('active');
+            }
+          });
+        },
+        { rootMargin: '-80px 0px -70% 0px' }
+      );
+      Object.values(byId).forEach((v) => observer.observe(v.el));
     }
   })();
 </script>

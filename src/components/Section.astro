@@ -1,19 +1,26 @@
 ---
+import Icon, { type IconName } from './Icon.astro';
+
 interface Props {
   title: string;
   link?: string;
   linkLabel?: string;
+  icon?: IconName;
 }
 
-const { title, link, linkLabel = '更多' } = Astro.props;
+const { title, link, linkLabel = '更多', icon } = Astro.props;
 ---
 
 <section class="section">
   <div class="head">
-    <h2>{title}</h2>
+    <h2>
+      {icon && <Icon name={icon} size={18} class="sec-icon" />}
+      <span>{title}</span>
+    </h2>
     {link && (
       <a href={link} class="more">
-        {linkLabel} <span aria-hidden="true">→</span>
+        <span>{linkLabel}</span>
+        <Icon name="arrow-right" size={14} class="more-arrow" />
       </a>
     )}
   </div>
@@ -22,30 +29,40 @@ const { title, link, linkLabel = '更多' } = Astro.props;
 
 <style>
   .section {
-    margin: 40px 0;
+    margin: 44px 0;
   }
   .head {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     margin-bottom: 16px;
   }
   h2 {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
     margin: 0;
     font-size: 20px;
   }
+  h2 :global(.sec-icon) {
+    color: var(--accent);
+  }
   .more {
-    font-size: 14px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 13.5px;
     color: var(--muted);
+    transition: color 0.15s;
   }
   .more:hover {
     color: var(--accent);
+    text-decoration: none;
   }
-  .more span {
-    display: inline-block;
-    transition: transform 0.15s;
+  .more :global(.more-arrow) {
+    transition: transform 0.2s var(--ease-spring);
   }
-  .more:hover span {
+  .more:hover :global(.more-arrow) {
     transform: translateX(3px);
   }
 </style>

@@ -2,6 +2,7 @@
 import { getCollection } from 'astro:content';
 import Base from '../../layouts/Base.astro';
 import PostItem from '../../components/PostItem.astro';
+import Icon from '../../components/Icon.astro';
 
 const posts = (await getCollection('blog'))
   .filter((post) => !post.data.draft && post.data.pubDate <= new Date())
@@ -23,7 +24,10 @@ const years = [...new Set(posts.map((p) => p.data.pubDate.getFullYear()))].sort(
   <div class="blog-toolbar">
     <div class="search-row">
       <label class="sr-only" for="blog-search">搜索文章</label>
-      <input type="search" id="blog-search" placeholder="搜索标题、摘要、标签…（按 / 快速聚焦）" autocomplete="off" />
+      <div class="search-box">
+        <Icon name="search" size={16} class="search-icon" />
+        <input type="search" id="blog-search" placeholder="搜索标题、摘要、标签…（按 / 快速聚焦）" autocomplete="off" />
+      </div>
       <span id="blog-count" class="muted mono" aria-live="polite">共 {posts.length} 篇</span>
     </div>
     <div class="filter-row" role="group" aria-label="标签筛选">
@@ -83,17 +87,29 @@ const years = [...new Set(posts.map((p) => p.data.pubDate.getFullYear()))].sort(
     display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
   }
   #blog-count { font-size: 12.5px; white-space: nowrap; }
-  #blog-search {
+  .search-box {
+    position: relative;
     flex: 1;
     width: 100%;
     max-width: 460px;
+  }
+  .search-box :global(.search-icon) {
+    position: absolute;
+    left: 15px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--muted);
+    pointer-events: none;
+  }
+  #blog-search {
+    width: 100%;
     min-height: 44px;
-    padding: 10px 16px;
+    padding: 10px 16px 10px 42px;
     border-radius: 999px;
     border: 1px solid var(--border);
     background: var(--card);
     color: var(--fg);
-    font-size: 16px;
+    font-size: 15px;
     transition: border-color 0.2s, box-shadow 0.2s;
   }
   #blog-search:focus {
@@ -157,23 +173,25 @@ const years = [...new Set(posts.map((p) => p.data.pubDate.getFullYear()))].sort(
     var activeTag = '*';
     var kw = '';
 
-    var items = (Array.from(list.querySelectorAll('.year-group .item')) as any[]).map(function (el) {
-      var a = el.querySelector('.title');
-      return { el: el, href: a ? a.getAttribute('href') : '' };
+    const itemByHref = new Map<string, HTMLElement>();
+    list.querySelectorAll('.year-group .item').forEach((el: Element) => {
+      const a = el.querySelector('.title');
+      const href = a ? a.getAttribute('href') : null;
+      if (href) itemByHref.set(href, el as HTMLElement);
     });
-    var raw: any[] = JSON.parse(list.dataset.raw || '[]');
-    var groups = Array.from(list.querySelectorAll('.year-group')) as any[];
+    const raw: Array<{ href: string; title: string; description: string; tags: string[] }> = JSON.parse(list.dataset.raw || '[]');
+    const groups = Array.from(list.querySelectorAll('.year-group')) as HTMLElement[];
 
     function apply() {
-      var shown = 0;
-      raw.forEach(function (post, i) {
-        var item = items[i];
-        if (!item) return;
-        var matchTag = activeTag === '*' || post.tags.indexOf(activeTag) >= 0;
-        var hay = (post.title + ' ' + post.description + ' ' + post.tags.join(' ')).toLowerCase();
-        var matchKw = !kw || hay.indexOf(kw) >= 0;
-        var vis = matchTag && matchKw;
-        item.el.style.display = vis ? '' : 'none';
+      let shown = 0;
+      raw.forEach((post) => {
+        const el = itemByHref.get(post.href);
+        if (!el) return;
+        const matchTag = activeTag === '*' || post.tags.indexOf(activeTag) >= 0;
+        const hay = `${post.title} ${post.description} ${post.tags.join(' ')}`.toLowerCase();
+        const matchKw = !kw || hay.indexOf(kw) >= 0;
+        const vis = matchTag && matchKw;
+        el.style.display = vis ? '' : 'none';
         if (vis) shown++;
       });
       groups.forEach(function (g) {

@@ -1,59 +1,98 @@
 ---
 import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
 import { SITE } from '../config';
+
+const host = Astro.site?.hostname ?? 'wlp-hub.github.io';
 ---
 
 <Base title="404 页面不存在">
   <div class="nf">
-    <p class="code mono">404</p>
-    <h1>页面不存在</h1>
-    <p>你要找的内容可能已被移动或删除。</p>
-    <div class="actions">
-      <a href="/" class="btn">回到首页</a>
-      <a href="/blog/" class="btn">看看博客</a>
+    <div class="nf-ring" aria-hidden="true">
+      <p class="code mono grad-text">404</p>
     </div>
-    <p class="hint mono">{SITE.title} · aura-node.github.io</p>
+    <h1>页面不存在</h1>
+    <p class="desc">你要找的内容可能已被移动、重命名或暂未发布。</p>
+    <div class="actions">
+      <a href="/" class="btn primary">
+        <Icon name="home" size={16} />
+        <span>回到首页</span>
+      </a>
+      <a href="/blog/" class="btn">
+        <Icon name="book" size={16} />
+        <span>看看博客</span>
+      </a>
+    </div>
+    <p class="hint mono">{SITE.title} · {host}</p>
   </div>
 </Base>
 
 <style>
   .nf {
-    padding: 100px 0 60px;
+    padding: 88px 0 60px;
     text-align: center;
+  }
+  .nf-ring {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 156px;
+    height: 156px;
+    margin-bottom: 18px;
+    border-radius: 50%;
+    border: 1px dashed color-mix(in srgb, var(--accent) 42%, var(--border));
+    background: radial-gradient(circle, var(--accent-weak) 0%, transparent 72%);
   }
   .code {
     margin: 0;
-    font-size: 56px;
-    font-weight: 700;
-    color: var(--accent);
-    letter-spacing: 0.05em;
+    font-size: 52px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
   }
   h1 {
     margin: 8px 0 10px;
     font-size: 24px;
   }
-  .nf > p:not(.code) {
+  .desc {
     color: var(--muted);
     margin: 0 0 28px;
+    font-size: 15px;
   }
   .actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: center;
     gap: 12px;
-    margin-bottom: 40px;
+    margin-bottom: 36px;
   }
   .btn {
-    padding: 9px 22px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 42px;
+    padding: 0 22px;
     border-radius: 999px;
     border: 1px solid var(--border);
     background: var(--card);
     color: var(--fg);
     font-size: 14.5px;
+    box-shadow: var(--shadow);
+    transition: border-color 0.2s, color 0.2s, transform 0.2s var(--ease-spring), box-shadow 0.2s;
   }
   .btn:hover {
     border-color: var(--accent);
     color: var(--accent);
     text-decoration: none;
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-lift);
+  }
+  .btn.primary {
+    background: var(--grad-brand);
+    border-color: transparent;
+    color: #fff;
+  }
+  .btn.primary:hover {
+    color: #fff;
   }
   .hint {
     font-size: 12.5px;

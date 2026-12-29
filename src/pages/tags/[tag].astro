@@ -4,8 +4,9 @@ import Base from '../../layouts/Base.astro';
 import PostItem from '../../components/PostItem.astro';
 
 export async function getStaticPaths() {
+  const now = new Date();
   const posts = (await getCollection('blog'))
-    .filter((post) => !post.data.draft);
+    .filter((post) => !post.data.draft && post.data.pubDate <= now);
   const tags = [...new Set(posts.flatMap((p) => p.data.tags))];
   return tags.map((tag) => ({
     params: { tag },

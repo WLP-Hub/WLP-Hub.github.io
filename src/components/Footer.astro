@@ -1,8 +1,17 @@
 ---
 import { SITE } from '../config';
+import Icon, { type IconName } from './Icon.astro';
+
 const year = new Date().getFullYear();
 const start = SITE.footer.startYear;
 const yearRange = year > start ? `${start} - ${year}` : `${start}`;
+
+const SOCIAL_ICON: Record<string, IconName> = {
+  GitHub: 'github',
+  RSS: 'rss',
+  Email: 'mail',
+};
+const isExternal = (url: string) => /^https?:\/\//i.test(url);
 ---
 
 <footer class="footer-wrap">
@@ -10,13 +19,25 @@ const yearRange = year > start ? `${start} - ${year}` : `${start}`;
     <div class="row">
       <p class="note">
         <a href="/" class="brand-mini">AURA <span class="grad-text">NODE</span></a>
-        · {SITE.titleZh} · {yearRange}
+        <span class="dot">·</span> {SITE.titleZh} <span class="dot">·</span> {yearRange}
       </p>
       <nav aria-label="社交链接">
         <ul>
-          {SITE.socials.map((s) => (
-            <li><a href={s.url}>{s.label}</a></li>
-          ))}
+          {SITE.socials.map((s) => {
+            const ext = isExternal(s.url);
+            return (
+              <li>
+                <a
+                  href={s.url}
+                  target={ext ? '_blank' : undefined}
+                  rel={ext ? 'noopener noreferrer' : undefined}
+                >
+                  <Icon name={SOCIAL_ICON[s.label] ?? 'globe'} size={14} />
+                  <span>{s.label}</span>
+                </a>
+              </li>
+            );
+          })}
         </ul>
       </nav>
     </div>
@@ -29,15 +50,15 @@ const yearRange = year > start ? `${start} - ${year}` : `${start}`;
 
 <style>
   .footer-wrap {
-    margin-top: 80px;
+    margin-top: 84px;
     border-top: 1px solid var(--border);
-    padding: 30px 0 44px;
-    background: color-mix(in srgb, var(--card) 40%, transparent);
+    padding: 32px 0 44px;
+    background: color-mix(in srgb, var(--card) 48%, transparent);
   }
   .footer-inner {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 16px;
     font-size: 13.5px;
     color: var(--muted);
   }
@@ -46,48 +67,49 @@ const yearRange = year > start ? `${start} - ${year}` : `${start}`;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px 20px;
+    gap: 10px 20px;
   }
   .brand-mini {
     color: var(--fg);
     font-weight: 700;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.05em;
   }
-  .brand-mini:hover {
-    text-decoration: none;
+  .brand-mini:hover { text-decoration: none; }
+  .dot {
+    margin: 0 6px;
+    opacity: 0.5;
   }
-  .brand-mini :global(.grad-text) {
-    background: var(--grad-brand);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    -webkit-text-fill-color: transparent;
-  }
-  .note {
-    margin: 0;
-  }
+  .note { margin: 0; }
   nav ul {
     display: flex;
-    gap: 16px;
+    gap: 14px;
     list-style: none;
     margin: 0;
     padding: 0;
   }
   nav a {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     color: var(--muted);
     font-size: 13.5px;
+    transition: color 0.15s;
   }
   nav a:hover {
     color: var(--accent);
+    text-decoration: none;
   }
   .stats-row {
     justify-content: center;
+    padding-top: 6px;
+    border-top: 1px dashed var(--border);
   }
   .muted-line {
     color: var(--muted);
-    opacity: 0.75;
+    opacity: 0.72;
     text-align: center;
     margin: 0;
+    font-size: 12.5px;
     overflow-wrap: anywhere;
   }
   @media (max-width: 600px) {

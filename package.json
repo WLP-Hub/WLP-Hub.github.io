@@ -1,7 +1,7 @@
 {
   "name": "wlp-hub",
   "type": "module",
-  "version": "2.1.0",
+  "version": "2.5.0",
   "private": true,
   "description": "AURA NODE · wlp sre 的个人门户站：博客、项目、近况与本地无依赖运维服务",
   "scripts": {
